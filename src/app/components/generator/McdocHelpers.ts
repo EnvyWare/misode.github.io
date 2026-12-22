@@ -2,11 +2,12 @@ import * as core from '@spyglassmc/core'
 import type { JsonNode, JsonPairNode } from '@spyglassmc/json'
 import { JsonArrayNode, JsonObjectNode, JsonStringNode } from '@spyglassmc/json'
 import { JsonStringOptions } from '@spyglassmc/json/lib/parser/string.js'
-import type { Attributes, AttributeValue, ListType, McdocType, NumericType, PrimitiveArrayType, TupleType, UnionType } from '@spyglassmc/mcdoc'
+import type { Attributes, AttributeValue, ListType, LongType, McdocType, NumericType, PrimitiveArrayType, TupleType, UnionType } from '@spyglassmc/mcdoc'
 import { NumericRange, RangeKind } from '@spyglassmc/mcdoc'
-import type { McdocCheckerContext, SimplifiedMcdocType, SimplifiedMcdocTypeNoUnion, SimplifyValueNode } from '@spyglassmc/mcdoc/lib/runtime/checker/index.js'
-import { simplify } from '@spyglassmc/mcdoc/lib/runtime/checker/index.js'
+import { McdocCheckerContext, simplify, type SimplifiedMcdocType, type SimplifiedMcdocTypeNoUnion, type SimplifyValueNode } from '@spyglassmc/mcdoc/lib/runtime/checker/index.js'
 import config from '../../Config.js'
+import type { VersionId } from '../../services/Versions.js'
+import { checkVersion } from '../../services/Versions.js'
 import { randomInt, randomSeed } from '../../Utils.js'
 
 export function getRootType(id: string): McdocType {
@@ -50,18 +51,35 @@ export function getDefault(type: SimplifiedMcdocType, range: core.Range, ctx: co
 		return { type: 'json:boolean', range, value: false }
 	}
 	if (isNumericType(type)) {
-		let num: number | bigint = 0
-		if (type.valueRange) {
-			// Best effort. First try 0 or 1, else set to the lowest bound
-			if (NumericRange.isInRange(type.valueRange, 0)) {
-				num = 0
-			} else if (NumericRange.isInRange(type.valueRange, 1)) {
-				num = 1
-			} else if (type.valueRange.min && type.valueRange.min > 0) {
-				num = type.valueRange.min
-				if (RangeKind.isLeftExclusive(type.valueRange.kind)) {
-					// Assume that left exclusive ranges are longer than 1
-					num += 1
+		let num: number | bigint
+		if (type.kind === 'long') {
+			num = BigInt(0)
+			if (type.valueRange) {
+				if (NumericRange.isInRange(type.valueRange, BigInt(0))) {
+					num = BigInt(0)
+				} else if (NumericRange.isInRange(type.valueRange, BigInt(1))) {
+					num = BigInt(1)
+				} else if (type.valueRange.min && type.valueRange.min > BigInt(0)) {
+					num = type.valueRange.min
+					if (RangeKind.isLeftExclusive(type.valueRange.kind)) {
+						num += BigInt(1)
+					}
+				}
+			}
+		} else {
+			num = 0
+			if (type.valueRange) {
+				// Best effort. First try 0 or 1, else set to the lowest bound
+				if (NumericRange.isInRange(type.valueRange, 0)) {
+					num = 0
+				} else if (NumericRange.isInRange(type.valueRange, 1)) {
+					num = 1
+				} else if (type.valueRange.min && type.valueRange.min > 0) {
+					num = type.valueRange.min
+					if (RangeKind.isLeftExclusive(type.valueRange.kind)) {
+						// Assume that left exclusive ranges are longer than 1
+						num += 1
+					}
 				}
 			}
 		}
@@ -70,7 +88,7 @@ export function getDefault(type: SimplifiedMcdocType, range: core.Range, ctx: co
 			const release = ctx.project['loadedVersion']
 			const version = config.versions.find(v => v.ref === release || v.id === release)
 			if (version) {
-				num = version.pack_format
+				num = type.kind === 'long' ? BigInt(version.pack_format) : version.pack_format
 			}
 		}
 		if (type.attributes?.some(a => a.name === 'random')) {
@@ -81,7 +99,7 @@ export function getDefault(type: SimplifiedMcdocType, range: core.Range, ctx: co
 				num = randomInt()
 			}
 		}
-		const value: core.LongNode | core.FloatNode = typeof num !== 'number' || Number.isInteger(num)
+		const value: core.LongNode | core.FloatNode = typeof num === 'bigint' || Number.isInteger(num)
 			? { type: 'long', range, value: typeof num === 'number' ? BigInt(num) : num }
 			: { type: 'float', range, value: num }
 		return { type: 'json:number', range, value, children: [value] }
@@ -99,6 +117,9 @@ export function getDefault(type: SimplifiedMcdocType, range: core.Range, ctx: co
 						valueMap: [{ inner: core.Range.create(0), outer: core.Range.create(range.start) }],
 					}
 					const value = getDefault(simplifyType(field.type, ctx), range, ctx)
+					if (key.value === 'rolls' && value.type === 'json:number' && value.value.type === 'long' && value.value.value === BigInt(0)) {
+						value.value.value = BigInt(1)
+					}
 					const pair: JsonPairNode = {
 						type: 'pair',
 						range,
@@ -260,7 +281,7 @@ export function getChange(type: SimplifiedMcdocTypeNoUnion, oldType: SimplifiedM
 	return node
 }
 
-export function isNumericType(type: McdocType): type is NumericType {
+export function isNumericType(type: McdocType): type is NumericType | LongType {
 	return type.kind === 'byte' || type.kind === 'short' || type.kind === 'int' || type.kind === 'long' || type.kind === 'float' || type.kind === 'double'
 }
 
@@ -296,7 +317,7 @@ export function formatIdentifier(id: string, attributes?: Attributes): string {
 	return (isStarred ? '✨ ' : '') + text.charAt(0).toUpperCase() + text.substring(1)
 }
 
-export function getCategory(type: McdocType) {
+export function getCategory(type: McdocType): string | undefined {
 	if (type.kind === 'reference' && type.path) {
 		switch (type.path) {
 			case '::java::data::loot::LootPool':
@@ -315,6 +336,8 @@ export function getCategory(type: McdocType) {
 			case '::java::data::worldgen::processor_list::Processor':
 				return 'function'
 		}
+	} else if (type.kind === 'union') {
+		return type.members.map(m => getCategory(m)).find(c => c)
 	}
 	return undefined
 }
@@ -323,6 +346,8 @@ const selectRegistries = new Set([
 	'block_predicate_type',
 	'chunk_status',
 	'consume_effect_type',
+	'context_float_provider_type',
+	'context_int_provider_type',
 	'creative_mode_tab',
 	'data_component_predicate_type',
 	'data_component_type',
@@ -359,6 +384,7 @@ const selectRegistries = new Set([
 	'rule_block_entity_modifier',
 	'rule_test',
 	'slot_display',
+	'slot_source_type',
 	'spawn_condition_type',
 	'stat_type',
 	'test_instance_type',
@@ -366,14 +392,14 @@ const selectRegistries = new Set([
 	'trigger_type',
 	'worldgen/biome_source',
 	'worldgen/block_state_provider_type',
-	'worldgen/carver',
+	'worldgen/carver_type',
 	'worldgen/chunk_generator',
 	'worldgen/density_function_type',
-	'worldgen/feature',
+	'worldgen/feature_type',
 	'worldgen/feature_size_type',
 	'worldgen/foliage_placer_type',
-	'worldgen/material_condition',
-	'worldgen/material_rule',
+	'worldgen/material_condition_type',
+	'worldgen/material_rule_type',
 	'worldgen/placement_modifier_type',
 	'worldgen/pool_alias_binding',
 	'worldgen/root_placer_type',
@@ -385,7 +411,12 @@ const selectRegistries = new Set([
 	'worldgen/trunk_placer_type',
 ])
 
-export function isSelectRegistry(registry: string) {
+export function isSelectRegistry(registry: string, version: VersionId) {
+	if (!checkVersion(version, '26.3') && []) {
+		if (['worldgen/carver', 'worldgen/feature', 'worldgen/material_condition', 'worldgen/material_rule'].includes(registry)) {
+			return true
+		}
+	}
 	return selectRegistries.has(registry)
 }
 
@@ -427,11 +458,9 @@ export function simplifyType(type: McdocType, ctx: core.CheckerContext, { key, p
 			inferredType: { kind: 'any' },
 		},
 	}
-	const context: McdocCheckerContext<JsonNode | undefined> = { 
-		...ctx,
+	const context = McdocCheckerContext.create<JsonNode | undefined>(ctx, {
 		allowMissingKeys: false,
 		requireCanonical: false,
-		isEquivalent: () => false,
 		getChildren: (node) => {
 			if (JsonObjectNode.is(node)) {
 				return node.children.filter(kvp => kvp.key).map(kvp => ({
@@ -447,7 +476,7 @@ export function simplifyType(type: McdocType, ctx: core.CheckerContext, { key, p
 		attachTypeInfo: () => {},
 		nodeAttacher:  () => {},
 		stringAttacher:  () => {},
-	}
+	})
 	const result = simplify(type, { node: simplifyNode, ctx: context })
 	return result.typeDef
 }
@@ -457,9 +486,15 @@ function inferType(node: JsonNode): Exclude<McdocType, UnionType> {
 		case 'json:boolean':
 			return { kind: 'literal', value: { kind: 'boolean', value: node.value! } }
 		case 'json:number':
+			if (node.value.type === 'long') {
+				return {
+					kind: 'literal',
+					value: { kind: 'long', value: node.value.value },
+				}
+			}
 			return {
 				kind: 'literal',
-				value: { kind: node.value.type, value: Number(node.value.value) },
+				value: { kind: node.value.type, value: node.value.value },
 			}
 		case 'json:null':
 			return { kind: 'any' } // null is always invalid?
