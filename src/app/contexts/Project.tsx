@@ -52,7 +52,10 @@ interface ProjectContext {
 	projects: ProjectMeta[],
 	project: ProjectMeta | undefined,
 	projectUri: string | undefined,
+	projectFileRevision: number,
+	fileHistories: Map<string, { undo: string[], redo: string[] }>,
 	setProjectUri: (uri: string | undefined) => void,
+	notifyProjectFilesChanged: () => void,
 	createProject: (project: ProjectMeta) => void,
 	deleteProject: (name: string) => void,
 	changeProject: (name: string) => void,
@@ -121,6 +124,11 @@ export function ProjectProvider({ children }: { children: ComponentChildren }) {
 	}, [projects, openProject])
 
 	const [projectUri, setProjectUri] = useState<string>()
+	const [fileHistories] = useState<ProjectContext['fileHistories']>(() => new Map())
+	const [projectFileRevision, setProjectFileRevision] = useState(0)
+	const notifyProjectFilesChanged = useCallback(() => {
+		setProjectFileRevision(value => value + 1)
+	}, [])
 
 	const changeProjects = useCallback((projects: ProjectMeta[]) => {
 		Store.setProjects(projects)
@@ -138,10 +146,13 @@ export function ProjectProvider({ children }: { children: ComponentChildren }) {
 			const projectRoot = getProjectRoot(project)
 			const entries = await readdirRecursive(SpyglassClient.FS, projectRoot)
 			await Promise.all(entries.map(async path => SpyglassClient.FS.unlink(`${projectRoot}${path}`)))
+			if (projectUri?.startsWith(projectRoot)) {
+				setProjectUri(undefined)
+			}
 		}
 		changeProjects(projects.filter(p => p.name !== name))
 		setOpenProject(DRAFT_PROJECT.name)
-	}, [projects])
+	}, [projects, projectUri])
 
 	const changeProject = useCallback((name: string) => {
 		Store.setOpenProject(name)
@@ -156,7 +167,10 @@ export function ProjectProvider({ children }: { children: ComponentChildren }) {
 		projects,
 		project,
 		projectUri,
+		projectFileRevision,
+		fileHistories,
 		setProjectUri,
+		notifyProjectFilesChanged,
 		createProject,
 		changeProject,
 		deleteProject,
