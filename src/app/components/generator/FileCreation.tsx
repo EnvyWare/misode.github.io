@@ -13,18 +13,19 @@ import { TextInput } from '../forms/index.js'
 import { Modal } from '../Modal.js'
 
 interface Props {
-	docAndNode: DocAndNode,
+	file: DocAndNode,
 	gen: ConfigGenerator,
 	method: Method,
+	onSave: (uri: string) => void,
 }
-export function FileCreation({ docAndNode, gen, method }: Props) {
+export function FileCreation({ file, gen, method, onSave }: Props) {
 	const { locale } = useLocale()
 	const { version } = useVersion()
 	const { hideModal } = useModal()
-	const { project } = useProject()
+	const { project, notifyProjectFilesChanged } = useProject()
 	const { client } = useSpyglass()
 
-	const [fileId, setFileId] = useState(gen.id === 'pack_mcmeta' ? 'pack' : '')
+	const [fileId, setFileId] = useState(gen.id === 'pack_mcmeta' ? 'pack' : gen.id === 'sounds' ? 'sounds' : '')
 	const [error, setError] = useState<string>()
 	
 	const changeFileId = (str: string) => {
@@ -45,15 +46,21 @@ export function FileCreation({ docAndNode, gen, method }: Props) {
 		const projectRoot = getProjectRoot(project)
 		const uri = gen.id === 'pack_mcmeta'
 			? `${projectRoot}pack.mcmeta`
-			: `${projectRoot}${pack}/${id.namespace}/${genPath(gen, version)}/${id.path}${gen.ext ?? '.json'}`
+			: gen.id === 'sounds'
+				? `${projectRoot}assets/${id.namespace}/sounds.json`
+				: `${projectRoot}${pack}/${id.namespace}/${genPath(gen, version)}/${id.path}${gen.ext ?? '.json'}`
 		Analytics.saveProjectFile(method)
-		const text = docAndNode.doc.getText()
-		client.fs.writeFile(uri, text).then(() => {
+		const text = file.doc.getText()
+		const save = async () => {
+			await client.writeProjectFile(projectRoot, uri, text)
+			notifyProjectFilesChanged()
+			onSave(uri)
 			hideModal()
-		}).catch((e) => {
+		}
+		save().catch((e) => {
 			setError(message(e))
 		})
-	}, [version, project, client, fileId ])
+	}, [version, project, client, fileId, gen, file, method, notifyProjectFilesChanged, onSave, hideModal])
 
 	return <Modal class="file-modal">
 		<p>{locale('project.save_current_file')}</p>

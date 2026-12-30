@@ -2,6 +2,8 @@ use ::java::data::worldgen::IntProvider
 use ::java::util::text::Text
 use ::java::world::item::ItemStack
 use ::java::util::block_state::BlockState
+use ::java::util::particle::Particle
+use ::java::data::util::SoundEventRef
 
 type ResourceWithFallback = (
 	string |
@@ -11,19 +13,12 @@ type ResourceWithFallback = (
 	}
 )
 
-enum(string) BattleAIMode {
-	DEFAULT = "default",
-	RANDOM = "random",
-	AGGRESSIVE = "aggressive",
-	TACTICAL = "tactical",
-	ADVANCED = "advanced",
-}
-
 struct RaidAlly {
 	weight: double,
 	name: string,
 	skin: ResourceWithFallback,
-	ai_mode: BattleAIMode,
+	/// The battle AI this ally uses
+	ai_mode: #[id="pixelmon:battle/ai"] string,
 	spec: string,
 	/// If the NPC that spawns will use the child model
 	child: boolean
@@ -47,7 +42,6 @@ dispatch minecraft:resource[pixelmon:raid_ally_set] to struct RaidAllySet {
 	allies: [RaidAlly],
 }
 
-
 enum(string) GrowthComparatorType {
 	GreaterThan = "pixelmon:greater_than",
 	LessThan = "pixelmon:less_than",
@@ -60,16 +54,20 @@ struct GrowthComparator {
 }
 
 dispatch pixelmon:growth_comparator_type[pixelmon:greater_than] to struct {
-   	min: int,
+   	/// Standard deviations from the mean
+   	min: double,
 }
 
 dispatch pixelmon:growth_comparator_type[pixelmon:less_than] to struct {
-   	max: int,
+   	/// Standard deviations from the mean
+   	max: double,
 }
 
 dispatch pixelmon:growth_comparator_type[pixelmon:range] to struct {
-   	max: int,
-   	min: int,
+   	/// Standard deviations from the mean
+   	max: double,
+   	/// Standard deviations from the mean
+   	min: double,
 }
 
 dispatch minecraft:resource[pixelmon:growth] to struct Growth {
@@ -84,7 +82,7 @@ struct RaidSpawn {
 	weight: double,
 	spec: string,
 	loot_table: #[id="loot_table"] string,
-	stars: IntProvider
+	stars: IntProvider<int>,
 }
 
 dispatch minecraft:resource[pixelmon:raid_spawn_set] to struct RaidSpawnSet {
@@ -107,14 +105,9 @@ enum(string) TextureProviderType {
 	SKIN = "pixelmon:player_skin_url",
 }
 
-type Fallback = (
-	ResourceWithFallback |
-	struct {
-		resource: ResourceWithFallback
-	}
-)
-
-dispatch pixelmon:texture_provider_type[pixelmon:fallback] to Fallback
+dispatch pixelmon:texture_provider_type[pixelmon:fallback] to struct {
+	resource: ResourceWithFallback,
+}
 
 dispatch pixelmon:texture_provider_type[pixelmon:url] to struct {
    	url: string,
@@ -127,7 +120,7 @@ dispatch pixelmon:texture_provider_type[pixelmon:player_skin_url] to struct {
 }
 
 type TextureProvider = (
-	Fallback |
+	string |
 	struct {
 		type: #[id] TextureProviderType,
 		...pixelmon:texture_provider_type[[type]]
@@ -137,22 +130,121 @@ type TextureProvider = (
 dispatch minecraft:resource[pixelmon:type] to struct Type {
 	name: Text,
 	icon: TextureProvider,
+	/// The color to tint the icon with
+	icon_color?: Color,
 	color: Color,
+	/// The model used for the hat of a Terastallized Pokémon of this type
+	hat: ModelData,
 	relations: [TypeRelation],
 }
 
-enum(double) EffectivenessTypes {
-	NORMAL = 1.0,
-	SUPER = 2.0,
-	MAX = 4.0,
-	NOT = 0.5,
-	BARELY = 0.25,
-	NONE = 0.0,
+type Vector3 = [float] @ 3
+
+struct ModelAnimation {
+	/// The name of the animation, for example idle, walk or fly
+	type: string,
+	animation: ResourceWithFallback,
+}
+
+struct ModelAttachment {
+	/// The name of the bone to attach the model to
+	attachment_point: string,
+	model: ModelData,
+}
+
+struct Iridescence {
+	/// Defaults to 1
+	strength?: float @ 0..1,
+	/// Defaults to 0
+	hue_offset?: float,
+	/// Defaults to 0.5
+	hue_range?: float,
+}
+
+struct Clearcoat {
+	/// Defaults to 1
+	strength?: float @ 0..1,
+	/// Defaults to 0.05
+	roughness?: float @ 0..1,
+}
+
+struct TintedSurfaceLayer {
+	/// Defaults to 1
+	strength?: float @ 0..1,
+	/// Defaults to white
+	color?: Color,
+}
+
+struct Crystal {
+	/// Defaults to 0.3
+	opacity?: float @ 0..1,
+}
+
+struct SurfaceMaterial {
+	/// Texture that packs occlusion, roughness and metallic into its red, green and blue channels
+	map?: TextureProvider,
+	/// 0 for a dielectric surface, 1 for bare metal. The default depends on whether `map` is set
+	metallic?: float @ 0..1,
+	/// 0 for a mirror finish, 1 for a fully diffuse finish. Defaults to 1
+	roughness?: float @ 0..1,
+	/// The model materials to apply this to. Applies to every material if left empty
+	materials?: [string],
+	/// Color that shifts with the viewing angle, like a beetle shell or pearl
+	iridescence?: Iridescence,
+	/// A glossy lacquer layer over the base surface
+	clearcoat?: Clearcoat,
+	/// Soft, bright edges, like velvet
+	sheen?: TintedSurfaceLayer,
+	/// Light scattering through the surface, like jelly or leaves
+	translucency?: TintedSurfaceLayer,
+	/// See-through in the middle and reflective at the edges, like glass or ice
+	crystal?: Crystal,
+	/// How strongly the surface turns glossy and dark in rain or water. Defaults to 0
+	wetness?: float @ 0..1,
+	/// Texture scroll speed in UV units per second. Defaults to [0, 0]
+	scroll?: [float] @ 2,
+}
+
+enum(string) ModelType {
+	SMD = "pixelmon:smd",
+	ASSIMP = "pixelmon:assimp",
+}
+
+struct ModelData {
+	/// Defaults to pixelmon:smd
+	model_type?: #[id] ModelType,
+	model: ResourceWithFallback,
+	texture?: TextureProvider,
+	emissive?: TextureProvider,
+	normal_map?: TextureProvider,
+	/// One scale for every axis, or a scale per axis. Defaults to 1
+	scale?: (float | Vector3),
+	/// In radians. Defaults to [-π/2, 0, 0]
+	rotate_angle?: Vector3,
+	/// How fast the entity must move before it uses its moving animation. Defaults to 0.3
+	movement_threshold?: float,
+	/// Defaults to 1
+	animation_increment?: float,
+	/// Defaults to [0, 0, 0]
+	offsets?: Vector3,
+	animations?: [ModelAnimation],
+	attachments?: [ModelAttachment],
+	/// One surface, or a list where each covers different model materials
+	material?: (SurfaceMaterial | [SurfaceMaterial]),
+}
+
+enum(string) EffectivenessTypes {
+	NORMAL = "NORMAL",
+	SUPER = "SUPER",
+	MAX = "MAX",
+	NOT = "NOT",
+	BARELY = "BARELY",
+	NONE = "NONE",
 }
 
 type Effectiveness = (
 	EffectivenessTypes |
-	double 
+	float
 )
 
 type TypeHolderList = (#[id(registry="pixelmon:battle/type",tags="allowed")] string | [#[id="pixelmon:battle/type"] string])
@@ -161,7 +253,6 @@ struct TypeRelation {
 	types: TypeHolderList,
 	effectiveness: Effectiveness
 }
-
 
 enum(string) SpawnDetectionType {
 	Simple = "pixelmon:simple",
@@ -203,11 +294,12 @@ dispatch pixelmon:spawn_replacement_type[pixelmon:bees] to struct {
 }
 
 dispatch pixelmon:spawn_replacement_type[pixelmon:villager] to struct {
-   	replacements: string,
+   	/// The NPC presets that can take the place of the villager
+   	presets: [#[id="pixelmon:npc/preset"] string],
 }
 
 dispatch pixelmon:spawn_replacement_type[pixelmon:none] to struct {
-   	
+
 }
 
 dispatch minecraft:resource[pixelmon:spawn_replacement] to struct Replacement {
@@ -256,7 +348,46 @@ enum(string) InteractionEventType {
 	PLAYER_TICK = "pixelmon:player_tick",
 	EAT_CAKE = "pixelmon:eat_cake",
 	DEFEAT_NPC = "pixelmon:defeat_npc",
-	EMPTY = "pixelmon:empty"
+	OPEN_ULTRA_SPACE_PORTAL = "pixelmon:open_ultra_space_portal",
+	POKEMON_DROP_ITEM = "pixelmon:pokemon_drop_item",
+	DYNAMAX_END = "pixelmon:dynamax_end",
+	START_EVOLUTION = "pixelmon:start_evolution",
+	FIND_NEW_LARGEST = "pixelmon:find_new_largest",
+	FIND_NEW_SMALLEST = "pixelmon:find_new_smallest",
+	SWITCH_POKEMON = "pixelmon:switch_pokemon",
+	REVIVED_POKEMON = "pixelmon:revived_pokemon",
+	REMOVE_POKEMON = "pixelmon:remove_pokemon",
+	BATTLE_START = "pixelmon:battle_start",
+	BATTLE_END = "pixelmon:battle_end",
+	RECEIVE_POKEMON = "pixelmon:receive_pokemon",
+	OUTSIDE_BATTLE_CAPTURE = "pixelmon:outside_battle_capture",
+	ITEM_FORM_CHANGE = "pixelmon:item_form_change",
+	CURRY_POKEMON_JOIN_PLAYER = "pixelmon:curry_pokemon_join_player",
+	CURRY_FINISH = "pixelmon:curry_finish",
+	SET_ONLINE_FORM = "pixelmon:set_online_form",
+	CAUGHT_TRANSFORMED_DITTO = "pixelmon:caught_transformed_ditto",
+	SPAWN_SPIKY_EAR_PICHU = "pixelmon:spawn_spiky_ear_pichu",
+	ROAST_MAGIKARP = "pixelmon:roast_magikarp",
+	REVIVE_FOSSIL = "pixelmon:revive_fossil",
+	ASSEMBLE_ZYGARDE = "pixelmon:assemble_zygarde",
+	KELDEO_FORM_CHANGE = "pixelmon:keldeo_form_change",
+	ROTOM_FORM_CHANGE = "pixelmon:rotom_form_change",
+	RETRIEVE_DISPLAYED_POKEMON = "pixelmon:retrieve_displayed_pokemon",
+	SHEDINJA_APPEAR = "pixelmon:shedinja_appear",
+	POKE_GIFT_OPEN = "pixelmon:poke_gift_open",
+	BLOCK_PLACE = "pixelmon:block_place",
+	CONSUME_ITEM = "pixelmon:consume_item",
+	INFUSE_ITEM = "pixelmon:infuse_item",
+	PHOTOGRAPH_POKEMON = "pixelmon:photograph_pokemon",
+	STRUCK_BY_LIGHTNING = "pixelmon:struck_by_lightning",
+	USE_MOVE = "pixelmon:use_move",
+	HIT_CRIT = "pixelmon:hit_crit",
+	EQUIP_ITEM = "pixelmon:equip_item",
+	EQUIP_HELD_ITEM = "pixelmon:equip_held_item",
+	TERASTALLIZE = "pixelmon:terastallize",
+	DAMAGE_DEALT = "pixelmon:damage_dealt",
+	HEAL_POKEMON = "pixelmon:heal_pokemon",
+	EMPTY = "pixelmon:empty",
 }
 
 struct InteractionEventLogic {
@@ -264,170 +395,247 @@ struct InteractionEventLogic {
 	...pixelmon:interaction_event_type[[type]]
 }
 
-
 dispatch pixelmon:interaction_event_type[pixelmon:right_click] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:left_click] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:hit_with_poke_ball] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:select_starter] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:first_join] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:join] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:craft_item] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:fill_shrine_orb] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:find_structure] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:activate_shrine] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:battle_throw_pokeball] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:enter_wild_battle] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:capture_pokemon] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:pick_up_item] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:raid_drop_item] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:spin_pokestop] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:release_pokemon] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:hatch_egg] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:use_lure] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:throw_pokeball_in_battle] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:evolve_pokemon] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:defeat_raid] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:pokedex_pokemon] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:mega_evolve] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:ultra_burst] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:use_battle_item] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:dynamax] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:gigantamax] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:level_pokemon] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:break_block] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:knockout_pokemon] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:pick_apricorn] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:pick_berry] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:harvest_crop] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:change_dimension] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:trade_pokemon] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:open_gift] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:player_tick] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:eat_cake] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:defeat_npc] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_event_type[pixelmon:empty] to struct {
-    
+
 }
+
+dispatch pixelmon:interaction_event_type[pixelmon:open_ultra_space_portal] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:pokemon_drop_item] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:dynamax_end] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:start_evolution] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:find_new_largest] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:find_new_smallest] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:switch_pokemon] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:revived_pokemon] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:remove_pokemon] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:battle_start] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:battle_end] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:receive_pokemon] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:outside_battle_capture] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:item_form_change] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:curry_pokemon_join_player] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:curry_finish] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:set_online_form] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:caught_transformed_ditto] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:spawn_spiky_ear_pichu] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:roast_magikarp] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:revive_fossil] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:assemble_zygarde] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:keldeo_form_change] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:rotom_form_change] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:retrieve_displayed_pokemon] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:shedinja_appear] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:poke_gift_open] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:block_place] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:consume_item] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:infuse_item] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:photograph_pokemon] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:struck_by_lightning] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:use_move] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:hit_crit] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:equip_item] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:equip_held_item] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:terastallize] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:damage_dealt] to struct {}
+
+dispatch pixelmon:interaction_event_type[pixelmon:heal_pokemon] to struct {}
 
 dispatch minecraft:resource[pixelmon:interaction_event] to struct InteractionEvent {
 	type: InteractionEventLogic,
@@ -460,7 +668,11 @@ enum(string) DataProviderType {
 	INTEGER_CONTEXT = "pixelmon:integer_context",
 	STRING_CONTEXT = "pixelmon:string_context",
 	DAY_OF_MONTH = "pixelmon:day_of_month",
-	PLAYER_ARMOR = "pixelmon:player_armor"
+	PLAYER_ARMOR = "pixelmon:player_armor",
+	POKEDEX_PERCENTAGE = "pixelmon:pokedex_percentage",
+	WORLD_TIME = "pixelmon:world_time",
+	BEAST_BOUNTY_STATE = "pixelmon:beast_bounty_state",
+	BEAST_BOUNTIES_COMPLETED = "pixelmon:beast_bounties_completed",
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:party_slot] to struct {
@@ -468,7 +680,7 @@ dispatch pixelmon:data_provider_type[pixelmon:party_slot] to struct {
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:player_exp_level] to struct {
-    
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:constant_number] to struct {
@@ -488,7 +700,7 @@ dispatch pixelmon:data_provider_type[pixelmon:constant_itemstack] to struct {
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:context_item] to struct {
-   
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:context_player] to struct {
@@ -500,7 +712,7 @@ dispatch pixelmon:data_provider_type[pixelmon:constant_block_state] to struct {
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:context_block_state] to struct {
-   
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:interaction_condition] to struct {
@@ -517,31 +729,31 @@ dispatch pixelmon:data_provider_type[pixelmon:has_permission] to struct {
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:player_name] to struct {
-   
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:player_uuid] to struct {
-   
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:player_ip] to struct {
-   
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:player_game_mode] to struct {
-   
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:player_inventory] to struct {
-   
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:hand_used] to struct {
-   
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:pokedex] to struct {
-   
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:pokemon_level] to struct {
@@ -565,23 +777,52 @@ dispatch pixelmon:data_provider_type[pixelmon:string_context] to struct {
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:day_of_month] to struct {
-   
+
 }
 
 dispatch pixelmon:data_provider_type[pixelmon:player_armor] to struct {
-   slot: string
+   slot: ArmorSlot,
 }
+
+enum(string) ArmorSlot {
+	HEAD = "HEAD",
+	CHEST = "CHEST",
+	LEGS = "LEGS",
+	FEET = "FEET",
+	BODY = "BODY",
+	MAINHAND = "MAINHAND",
+	OFFHAND = "OFFHAND",
+}
+
+dispatch pixelmon:data_provider_type[pixelmon:pokedex_percentage] to struct {
+	pokedex_key: #[id="pixelmon:pokemon/pokedex/pokedex"] string,
+	status: PokedexRegistrationStatus,
+}
+
+dispatch pixelmon:data_provider_type[pixelmon:world_time] to struct {
+	/// The context key of the entity whose world is used, for example pixelmon:player
+	entity_key: #[id] string,
+}
+
+dispatch pixelmon:data_provider_type[pixelmon:beast_bounty_state] to struct {}
+
+dispatch pixelmon:data_provider_type[pixelmon:beast_bounties_completed] to struct {}
 
 struct DataProvider {
 	type: #[id] DataProviderType,
 	...pixelmon:data_provider_type[[type]]
 }
 
+type NumberProvider = (double | DataProvider)
+
+type BooleanProvider = (boolean | DataProvider)
+
+type StringProvider = (string | DataProvider)
+
 enum(string) RenderingHandlerType {
 	PLAYER = "pixelmon:player",
 	POKEMON = "pixelmon:pokemon"
 }
-
 
 dispatch pixelmon:rendering_handler_type[pixelmon:player] to struct {
    slim: boolean,
@@ -600,10 +841,15 @@ enum(string) AnimationType {
 	FLY = "FLY",
 	RIDE = "RIDE",
 	SWIM = "SWIM",
-	IDLE_SWIM = "IDLE_SWIM",
+	IDLE_SWIM = "IDLESWIM",
 	SPECIAL = "SPECIAL",
 	SPECIAL2 = "SPECIAL2",
-	SPECIAL3 = "SPECIAL3"
+	SPECIAL3 = "SPECIAL3",
+	BOUNCE_OPEN = "BOUNCEOPEN",
+	BOUNCE_CLOSED = "BOUNCECLOSED",
+	BREAK = "BREAK",
+	SHAKE_LEFT = "SHAKELEFT",
+	SHAKE_RIGHT = "SHAKERIGHT",
 }
 
 dispatch pixelmon:rendering_handler_type[pixelmon:pokemon] to struct {
@@ -611,8 +857,11 @@ dispatch pixelmon:rendering_handler_type[pixelmon:pokemon] to struct {
    form: string,
    gender: Gender,
    palette: string,
+   /// Defaults to 0
    model?: int,
+   /// Defaults to 1
    scale?: double,
+   /// Defaults to idle
    animationType?: AnimationType
 }
 
@@ -653,7 +902,20 @@ enum(string) InteractionResultType {
 	DELAY_RESULTS = "pixelmon:delay_results",
 	SET_STRING_CONTEXT = "pixelmon:set_string_context",
 	APPLY_SPEC = "pixelmon:apply_spec",
-	OPEN_POKEMON_SELECTION = "pixelmon:open_pokemon_selection"
+	OPEN_POKEMON_SELECTION = "pixelmon:open_pokemon_selection",
+	OPEN_CHOICE_DIALOGUE = "pixelmon:open_choice_dialogue",
+	OPEN_TOPIC_DIALOGUE = "pixelmon:open_topic_dialogue",
+	CLAIM_RESEARCH_STAGE = "pixelmon:claim_research_stage",
+	GRANT_SERVER_COSMETIC = "pixelmon:grant_server_cosmetic",
+	OPEN_BEAST_BOUNTY_BOARD = "pixelmon:open_beast_bounty_board",
+	POKEDEX_CAUGHT = "pixelmon:pokedex_caught",
+	SET_FLAG = "pixelmon:set_flag",
+	TAKE_ITEM = "pixelmon:take_item",
+	TELEPORT_TO_DIMENSION = "pixelmon:teleport_to_dimension",
+	UNLOCK_CHARM = "pixelmon:unlock_charm",
+	UNLOCK_INFINITE_TERA_ENERGY = "pixelmon:unlock_infinite_tera_energy",
+	UNLOCK_POKEDEX_SECTION = "pixelmon:unlock_pokedex_section",
+	UNLOCK_TERA = "pixelmon:unlock_tera",
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:player_execute_command] to struct {
@@ -673,15 +935,35 @@ dispatch pixelmon:interaction_result_type[pixelmon:give_pokemon] to struct {
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:trigger_interaction_event] to struct {
-    event: #[id(registry="pixelmon:interaction_event")] string
+    event: #[id="pixelmon:interaction_event"] string
+}
+
+struct LevelScaling {
+	/// Added to the level the party is scaled to. Defaults to 0
+	offset?: int,
+	/// Defaults to 1
+	min_level?: int @ 1..,
+	/// No limit by default
+	max_level?: int @ 1..,
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:player_start_npc_battle] to struct {
-    
+	/// The rules of the battle: a rule set from the registry, or one written here
+	battle_rules?: (#[id="pixelmon:battle/rule_set"] string | BattleRuleSet),
+	/// Defaults to the advanced AI
+	ai_mode?: #[id="pixelmon:battle/ai"] string,
+	/// If the NPC can Mega Evolve its Pokémon. Defaults to false
+	can_mega?: boolean,
+	/// If the NPC can Dynamax its Pokémon. Defaults to false
+	can_dynamax?: boolean,
+	/// If the NPC can Terastallize its Pokémon. Defaults to false
+	can_terastallize?: boolean,
+	/// Scales the NPC's party to the player's
+	level_scaling?: LevelScaling,
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:empty] to struct {
-    
+
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:message_player] to struct {
@@ -710,14 +992,15 @@ struct ShopItem {
 
 dispatch pixelmon:interaction_result_type[pixelmon:open_shop] to struct {
     items: [ShopItem],
-    sellable?: boolean 
+    /// If the player can sell items here. Defaults to true
+    sellable?: boolean,
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:open_dialogue] to struct {
     title: string,
     message: string,
     /// Defaults to true
-    fire_close_event?: boolean 
+    fire_close_event?: boolean
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:open_paged_dialogue] to struct {
@@ -749,11 +1032,13 @@ dispatch pixelmon:interaction_result_type[pixelmon:give_experience] to struct {
 
 dispatch pixelmon:interaction_result_type[pixelmon:give_money] to struct {
     money: double,
-    message?: string
+    /// Defaults to pixelmon.received.money
+    message?: string,
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:spawn_and_enter_battle] to struct {
-    spec: string
+    spec: string,
+    shinyRate?: float,
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:give_loot_table] to struct {
@@ -784,28 +1069,63 @@ dispatch pixelmon:interaction_result_type[pixelmon:unlock_mega_evolution] to str
 
 struct ChatPage {
 	title: Text,
-	text: Text
-}
-
-struct ProfessorDialogue {
-	pages: [ChatPage],
+	text: Text,
 	rendering_handler: RenderingHandler,
-	/// Default: 25
+	/// Which side the character stands on. Defaults to true
+	left_hand_side?: boolean,
+	/// If the character floats up onto the screen when the page opens
+	floating_up: boolean,
+	/// Defaults to 25
 	floating_up_ticks?: int,
-	/// Default black
+	/// Defaults to black
 	text_color?: Color,
-	/// Default white
+	/// Defaults to white
 	background_color?: Color,
 	icon?: ResourceWithFallback,
-	watermark?: ResourceWithFallback
+	watermark?: ResourceWithFallback,
+}
+
+struct LegacyChatPage {
+	title: Text,
+	text: Text,
+}
+
+type ProfessorDialogue = (
+	struct {
+		pages: [ChatPage],
+	} |
+	struct LegacyProfessorDialogue {
+		pages: [LegacyChatPage],
+		rendering_handler: RenderingHandler,
+		/// Which side the character stands on. Defaults to true
+		left_hand_side?: boolean,
+		/// Defaults to 25
+		floating_up_ticks?: int,
+		/// Defaults to black
+		text_color?: Color,
+		/// Defaults to white
+		background_color?: Color,
+		icon?: ResourceWithFallback,
+		watermark?: ResourceWithFallback,
+	}
+)
+
+struct DialogueChoice {
+	text: string,
+	/// The event to fire when the player picks this choice
+	event?: #[id="pixelmon:interaction_event"] string,
+	/// The choice is only shown if this passes
+	condition?: InteractionCondition,
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:open_professor_dialogue] to struct {
-	dialogue: ProfessorDialogue
+	dialogue: ProfessorDialogue,
+	/// The choices shown on the last page
+	choices?: [DialogueChoice],
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:close_screen] to struct {
-	
+
 }
 
 dispatch pixelmon:interaction_result_type[pixelmon:delay_results] to struct {
@@ -826,9 +1146,110 @@ dispatch pixelmon:interaction_result_type[pixelmon:open_pokemon_selection] to st
 	title: Text,
 	text: Text,
 	selectable_pokemon: [string],
-	selected_pokemon_event: #[id(registry="pixelmon:interaction_event")] string,
-	none_selected_event: #[id(registry="pixelmon:interaction_event")] string
+	selected_pokemon_event: #[id="pixelmon:interaction_event"] string,
+	none_selected_event: #[id="pixelmon:interaction_event"] string
 }
+
+dispatch pixelmon:interaction_result_type[pixelmon:open_choice_dialogue] to struct {
+	title: string,
+	message: string,
+	choices: [DialogueChoice],
+}
+
+struct DialogueTopic {
+	/// The text of the button that opens this topic
+	button: string,
+	pages: [string],
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:open_topic_dialogue] to struct {
+	title: string,
+	text: string,
+	topics: [DialogueTopic],
+	/// Defaults to true
+	fire_close_event?: boolean,
+	close_message?: string,
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:claim_research_stage] to struct {
+	research: #[id="pixelmon:research/research"] string,
+}
+
+enum(string) ServerCosmetic {
+	DROWNED_ROBE = "DROWNED_ROBE",
+	ESPEON_SCARF = "ESPEON_SCARF",
+	FLAREON_SCARF = "FLAREON_SCARF",
+	GLACEON_SCARF = "GLACEON_SCARF",
+	JOLTEON_SCARF = "JOLTEON_SCARF",
+	LEAFEON_SCARF = "LEAFEON_SCARF",
+	SYLVEON_SCARF = "SYLVEON_SCARF",
+	UMBREON_SCARF = "UMBREON_SCARF",
+	VAPOREON_SCARF = "VAPOREON_SCARF",
+	CHRISTMAS_WINGS = "CHRISTMAS_WINGS",
+	FIREWORK_TRAIL = "FIREWORK_TRAIL",
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:grant_server_cosmetic] to struct {
+	cosmetic: ServerCosmetic,
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:open_beast_bounty_board] to struct {
+	title: string,
+	/// Defaults to false
+	fire_close_event?: boolean,
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:pokedex_caught] to struct {
+	specs: [string],
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:set_flag] to struct {
+	key: string,
+	/// Defaults to true
+	value?: boolean,
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:take_item] to struct {
+	items: [ItemStack],
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:teleport_to_dimension] to struct {
+	dimension: #[id="dimension"] string,
+	x?: int,
+	y?: int,
+	z?: int,
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:unlock_charm] to struct {
+	charm: #[id="pixelmon:charm"] string,
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:unlock_infinite_tera_energy] to struct {}
+
+enum(string) PokedexSection {
+	MODEL = "MODEL",
+	DESCRIPTION = "DESCRIPTION",
+	FORMS = "FORMS",
+	PALETTES = "PALETTES",
+	DROPS = "DROPS",
+	DAYCARE = "DAYCARE",
+	SPAWNING = "SPAWNING",
+	EVOLUTIONS = "EVOLUTIONS",
+	ABILITIES = "ABILITIES",
+	BASE_STATS = "BASE_STATS",
+	EV_YIELDS = "EV_YIELDS",
+	TYPE_EFFECTIVENESS = "TYPE_EFFECTIVENESS",
+	MOVES = "MOVES",
+	TMS = "TMS",
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:unlock_pokedex_section] to struct {
+	specs: [string],
+	/// The parts of the Pokédex entry to reveal
+	sections: [PokedexSection],
+}
+
+dispatch pixelmon:interaction_result_type[pixelmon:unlock_tera] to struct {}
 
 struct InteractionResult {
 	type: #[id] InteractionResultType,
@@ -877,7 +1298,19 @@ enum(string) InteractionConditionType {
     CAN_BATTLE = "pixelmon:can_battle",
     HAS_POKEMON_IN_PARTY = "pixelmon:has_pokemon_in_party",
     HAS_RESEARCH = "pixelmon:has_research",
-    ITEM_HAS_TAG = "pixelmon:item_has_tag"
+    ITEM_HAS_TAG = "pixelmon:item_has_tag",
+
+    ATTACK_IS_ONE_OF = "pixelmon:attack_is_one_of",
+    CHRISTMAS_WORLD_PERIOD = "pixelmon:christmas_world_period",
+    DATE_IN_RANGE = "pixelmon:date_in_range",
+    HAS_COMPLETED_RESEARCH = "pixelmon:has_completed_research",
+    HAS_FLAG = "pixelmon:has_flag",
+    HAS_ITEM = "pixelmon:has_item",
+    OWNS_BATTLE_POKEMON = "pixelmon:owns_battle_pokemon",
+    PARTICIPANT_OWNS_BATTLE_POKEMON = "pixelmon:participant_owns_battle_pokemon",
+    RESEARCH_AT_STAGE = "pixelmon:research_at_stage",
+    SLICING_MOVE = "pixelmon:slicing_move",
+    TESTFOR_COMMAND = "pixelmon:testfor_command",
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:true] to struct {
@@ -889,98 +1322,98 @@ dispatch pixelmon:interaction_condition_type[pixelmon:false] to struct {
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:logical_and] to struct LogicalAnd {
-	conditions: [DataProvider]
+	conditions: [BooleanProvider]
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:logical_or] to struct {
-	conditions: [DataProvider]
+	conditions: [BooleanProvider]
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:logical_not] to struct {
-	condition: DataProvider
+	condition: BooleanProvider
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:logical_xor] to struct {
-	conditions: [DataProvider]
+	conditions: [BooleanProvider]
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:logical_nor] to struct {
-	conditions: [DataProvider]
+	conditions: [BooleanProvider]
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:logical_nand] to struct {
-	conditions: [DataProvider]
+	conditions: [BooleanProvider]
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:logical_xnor] to struct {
-	conditions: [DataProvider]
+	conditions: [BooleanProvider]
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:greater_than] to struct {
-	min: DataProvider,
-	value: DataProvider
+	min: NumberProvider,
+	value: NumberProvider
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:greater_than_or_equal] to struct {
-	min: DataProvider,
-	value: DataProvider
+	min: NumberProvider,
+	value: NumberProvider
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:less_than] to struct {
-	min: DataProvider,
-	value: DataProvider
+	min: NumberProvider,
+	value: NumberProvider
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:less_than_or_equal] to struct {
-	min: DataProvider,
-	value: DataProvider
+	min: NumberProvider,
+	value: NumberProvider
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:equal] to struct {
-	first: DataProvider,
-	second: DataProvider
+	first: NumberProvider,
+	second: NumberProvider
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:not_equal] to struct {
-	first: DataProvider,
-	second: DataProvider
+	first: NumberProvider,
+	second: NumberProvider
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:in_range_inclusive] to struct {
-	min: DataProvider,
-	max: DataProvider,
-	value: DataProvider,
+	min: NumberProvider,
+	max: NumberProvider,
+	value: NumberProvider,
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:in_range_exclusive] to struct {
-	min: DataProvider,
-	max: DataProvider,
-	value: DataProvider,
+	min: NumberProvider,
+	max: NumberProvider,
+	value: NumberProvider,
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:number_list_contains] to struct {
-	value: DataProvider,
-	list: [DataProvider]
+	value: NumberProvider,
+	list: [NumberProvider]
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:string_compare] to struct {
-	first: DataProvider,
-	second: DataProvider,
+	first: StringProvider,
+	second: StringProvider,
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:string_compare_case_insensitive] to struct {
-	first: DataProvider,
-	second: DataProvider,
+	first: StringProvider,
+	second: StringProvider,
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:string_contains] to struct {
-	text: DataProvider,
-	sub_text: DataProvider,
+	text: StringProvider,
+	sub_text: StringProvider,
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:string_list_contains] to struct {
-	value: DataProvider,
-	list: [DataProvider],
+	value: StringProvider,
+	list: [StringProvider],
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:items_equal] to struct {
@@ -999,7 +1432,8 @@ dispatch pixelmon:interaction_condition_type[pixelmon:block_is_one_of] to struct
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:contains_item] to struct {
-	items: [DataProvider],
+	/// A provider that gives a list of items, for example pixelmon:player_inventory
+	items: DataProvider,
 	item: DataProvider
 }
 
@@ -1021,17 +1455,17 @@ dispatch pixelmon:interaction_condition_type[pixelmon:structure_is_one_of] to st
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:spec_matches] to struct {
-	spec: DataProvider,
+	spec: StringProvider,
 	pokemon: DataProvider
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:spec_matches_entity] to struct {
-	spec: DataProvider,
+	spec: StringProvider,
 	pokemon: DataProvider
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:month_is] to struct {
-	month: DataProvider
+	month: StringProvider
 }
 
 enum(string) TimeUnit {
@@ -1057,21 +1491,93 @@ dispatch pixelmon:interaction_condition_type[pixelmon:can_battle] to struct {
 
 dispatch pixelmon:interaction_condition_type[pixelmon:has_pokemon_in_party] to struct {
 	player: DataProvider,
-	spec: DataProvider,
+	spec: StringProvider,
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:has_research] to struct {
 	player: DataProvider,
-	research: string,
+	research: #[id="pixelmon:research/research"] string,
 }
 
 dispatch pixelmon:interaction_condition_type[pixelmon:item_has_tag] to struct {
 	item: DataProvider,
+	/// The key to look for in the custom data of the item. This is not an item tag
 	tag: string
 }
 
-type InteractionCondition (
-	[DataProvider] |
+dispatch pixelmon:interaction_condition_type[pixelmon:attack_is_one_of] to struct {
+	attacks: [string],
+}
+
+enum(string) ChristmasWorldPeriod {
+	SEASON = "season",
+	NEW_YEAR_FESTIVAL = "new_year_festival",
+	NEW_YEARS_EVE = "new_years_eve",
+	NEW_YEAR_GRACE = "new_year_grace",
+	RESOLUTIONS = "resolutions",
+	FESTIVAL_HOST = "festival_host",
+	TWELFTH_NIGHT = "twelfth_night",
+}
+
+dispatch pixelmon:interaction_condition_type[pixelmon:christmas_world_period] to struct {
+	period: ChristmasWorldPeriod,
+}
+
+dispatch pixelmon:interaction_condition_type[pixelmon:date_in_range] to struct {
+	/// The first day, as MM-dd
+	from: string,
+	/// The last day, as MM-dd
+	to: string,
+}
+
+dispatch pixelmon:interaction_condition_type[pixelmon:has_completed_research] to struct {
+	player: DataProvider,
+	research: #[id="pixelmon:research/research"] string,
+}
+
+dispatch pixelmon:interaction_condition_type[pixelmon:has_flag] to struct {
+	player: DataProvider,
+	key: string,
+}
+
+dispatch pixelmon:interaction_condition_type[pixelmon:has_item] to struct {
+	player: DataProvider,
+	item: ItemStack,
+}
+
+enum(string) BattleAnimationSubject {
+	USER = "user",
+	TARGET = "target",
+	BATTLE = "battle",
+	/// The trainer of the user
+	USER_OWNER = "user_owner",
+	/// The trainer of the target
+	TARGET_OWNER = "target_owner",
+}
+
+dispatch pixelmon:interaction_condition_type[pixelmon:owns_battle_pokemon] to struct {
+	subject: BattleAnimationSubject,
+}
+
+dispatch pixelmon:interaction_condition_type[pixelmon:participant_owns_battle_pokemon] to struct {
+	subject: BattleAnimationSubject,
+}
+
+dispatch pixelmon:interaction_condition_type[pixelmon:research_at_stage] to struct {
+	player: DataProvider,
+	research: #[id="pixelmon:research/research"] string,
+	stage: int,
+	complete?: boolean,
+}
+
+dispatch pixelmon:interaction_condition_type[pixelmon:slicing_move] to struct {}
+
+dispatch pixelmon:interaction_condition_type[pixelmon:testfor_command] to struct {
+	command: StringProvider,
+}
+
+type InteractionCondition = (
+	[BooleanProvider] |
 	struct {
 		type: #[id] InteractionConditionType,
 		...pixelmon:interaction_condition_type[[type]]
@@ -1079,27 +1585,30 @@ type InteractionCondition (
 )
 
 struct ResearchTier {
-	name: Text,
+	name?: Text,
 	main_color?: Color,
 	accent_color?: Color
 }
 
-type OptionalListRenderableSprite (
+type OptionalListRenderableSprite = (
 	RenderableSprite |
 	[RenderableSprite]
 )
 
-type RenderableSprite (
+type RenderableSprite = (
 	ResourceWithFallback |
 	struct {
 		resource: ResourceWithFallback,
+		/// Defaults to white
 		color?: Color,
-		offset?: [float],
-		scale?: [float]
+		/// Defaults to [0, 0, 0]
+		offset?: Vector3,
+		/// Defaults to [1, 1]
+		scale?: [float] @ 2,
 	}
 )
 
-type DescribableResource (
+type DescribableResource = (
 	RenderableSprite |
 	struct {
 		resource: OptionalListRenderableSprite,
@@ -1110,7 +1619,7 @@ type DescribableResource (
 struct ResearchObjective {
 	name: Text,
 	sprite: DescribableResource,
-	event: (#[id(registry="pixelmon:interaction_event")] string | [#[id="interaction_event"] string]),
+	event: (#[id="pixelmon:interaction_event"] string | [#[id="pixelmon:interaction_event"] string]),
 	condition: InteractionCondition,
 	result: [InteractionResult],
 	/// Defaults to 1
@@ -1119,11 +1628,11 @@ struct ResearchObjective {
 
 struct ResearchStage {
 	objectives: [ResearchObjective],
-	result: [InteractionResult],
-	result_sprites: [DescribableResource],
+	result?: [InteractionResult],
+	result_sprites?: [DescribableResource],
 }
 
-dispatch minecraft:resource[pixelmon:research] to struct Reserach {
+dispatch minecraft:resource[pixelmon:research] to struct Research {
 	/// The name/title of the research
 	name?: Text,
 	/// The description of the research - Keep this short (will not show for assignment type research)
@@ -1140,7 +1649,7 @@ dispatch minecraft:resource[pixelmon:research] to struct Reserach {
 }
 
 struct ConditionalResearch {
-	research: #[id(registry="pixelmon:research/research")] string,
+	research: (#[id="pixelmon:research/research"] string | Research),
 	condition: InteractionCondition
 }
 
@@ -1150,7 +1659,8 @@ type RandomWeightedEntry<T> = struct {
 }
 
 type RewardPool<T> = struct {
-	guaranteed_reward: T,
+	/// Always given, on top of the rolled rewards
+	guaranteed_reward?: T,
 	reward_rolls_min: int,
 	reward_rolls_max: int,
 	chance_of_additional_rewards: double,
@@ -1158,9 +1668,11 @@ type RewardPool<T> = struct {
 }
 
 dispatch minecraft:resource[pixelmon:research_trigger] to struct ResearchTrigger {
-	events: [#[id(registry="pixelmon:")] string],
+	events: [#[id="pixelmon:interaction_event"] string],
 	condition: InteractionCondition,
-	research: RewardPool<ConditionalResearch>
+	research: RewardPool<ConditionalResearch>,
+	/// The most research from this pool a player can have active at once. Defaults to 0, no limit
+	max_active?: int,
 }
 
 enum(string) SelectorTypeType {
@@ -1173,13 +1685,13 @@ type ConstantSelectorType<A> = struct {
 	value: A
 }
 
-dispatch pixelmon:selector_type_type[pixelmon:constant] to ConstantSelectorType
+dispatch pixelmon:selector_type_type[pixelmon:constant]<A> to ConstantSelectorType<A>
 
 type UniformlyRandomSelectorType<A> = struct {
 	values: [A]
 }
 
-dispatch pixelmon:selector_type_type[pixelmon:uniformly_random] to UniformlyRandomSelectorType
+dispatch pixelmon:selector_type_type[pixelmon:uniformly_random]<A> to UniformlyRandomSelectorType<A>
 
 type WeightedRandomSelectorTypeObject<A> = struct {
 	weight: double,
@@ -1190,7 +1702,7 @@ type WeightedRandomSelectorType<A> = struct {
 	values: [WeightedRandomSelectorTypeObject<A>]
 }
 
-dispatch pixelmon:selector_type_type[pixelmon:weighted_random] to WeightedRandomSelectorType
+dispatch pixelmon:selector_type_type[pixelmon:weighted_random]<A> to WeightedRandomSelectorType<A>
 
 type SelectorType<A> = struct {
 	type: #[id] SelectorTypeType,
@@ -1198,7 +1710,7 @@ type SelectorType<A> = struct {
 }
 
 struct Interaction {
-	event: #[id(registry="pixelmon:interaction_event")] string,
+	event: #[id="pixelmon:interaction_event"] string,
 	conditions: InteractionCondition,
 	results: SelectorType<[InteractionResult]>
 }
@@ -1221,6 +1733,8 @@ struct EntityProperties {
 	/// Default: true
 	pushable?: boolean,
 	nameplate: boolean,
+	/// Default: false
+	wild?: boolean,
 	health: float,
 	eyeHeight: float,
 	dimensions: EntityDimensions,
@@ -1246,7 +1760,7 @@ dispatch pixelmon:team_supplier_type[pixelmon:spec] to struct {
 }
 
 dispatch pixelmon:team_supplier_type[pixelmon:empty] to struct {
-	
+
 }
 
 dispatch pixelmon:team_supplier_type[pixelmon:random_combination] to struct {
@@ -1260,39 +1774,30 @@ struct TeamSupplier {
 		...pixelmon:team_supplier_type[[type]]
 }
 
-enum(string) AIProviderType {
-    LOOK_AT_NEARBY = "pixelmon:look_at_nearby",
-    RANDOM_STROLL = "pixelmon:random_stroll",
-    STROLL_THROUGH_VILLAGE = "pixelmon:stroll_through_village",
+enum(string) BehaviourProviderType {
+	EMPTY = "pixelmon:empty",
+	STANDARD_NPC = "pixelmon:standard_npc",
+	STAND_AND_LOOK = "pixelmon:stand_and_look",
 }
 
-dispatch pixelmon:ai_provider_type[pixelmon:look_at_nearby] to struct {
+dispatch pixelmon:behaviour_provider_type[pixelmon:empty] to struct {}
+
+dispatch pixelmon:behaviour_provider_type[pixelmon:standard_npc] to struct {
+	/// The villager profession whose daily routine the NPC follows
+	profession: #[id="villager_profession"] string,
+}
+
+dispatch pixelmon:behaviour_provider_type[pixelmon:stand_and_look] to struct {
 	look_distance: float,
-	probability: float
+	/// Defaults to false
+	swim?: boolean,
+	/// Defaults to 0.4
+	swim_chance?: float,
 }
 
-dispatch pixelmon:ai_provider_type[pixelmon:random_stroll] to struct {
-	speed_modifier: double,
-	interval: int,
-	check_no_action_time: boolean,
-}
-
-dispatch pixelmon:ai_provider_type[pixelmon:stroll_through_village] to struct {
-	interval: int,
-}
-
-struct AIProvider {
-		type: #[id] AIProviderType,
-		...pixelmon:ai_provider_type[[type]]
-}
-
-struct NPCGoal {
-	provider: AIProvider,
-	priority: int,
-}
-
-struct Goals {
-	goals: [NPCGoal]
+struct BehaviourProvider {
+	type: #[id] BehaviourProviderType,
+	...pixelmon:behaviour_provider_type[[type]]
 }
 
 dispatch minecraft:resource[pixelmon:npc_preset] to struct NPCPreset {
@@ -1302,7 +1807,8 @@ dispatch minecraft:resource[pixelmon:npc_preset] to struct NPCPreset {
 	interactions: SelectorType<InteractionSet>,
 	properties: SelectorType<EntityProperties>,
 	party: SelectorType<TeamSupplier>,
-	goals: SelectorType<Goals>,
+	/// How the NPC moves and behaves. Does nothing by default
+	ai_provider?: SelectorType<BehaviourProvider>,
 }
 
 enum(string) PokedexRegistrationStatus {
@@ -1311,14 +1817,8 @@ enum(string) PokedexRegistrationStatus {
     CAUGHT = "CAUGHT",
 }
 
-enum(string) Gender {
-	MALE = "MALE",
-	FEMALE = "FEMALE",
-	NONE = "NONE",
-}
-
 dispatch minecraft:resource[pixelmon:pokedex_trigger] to struct PokedexTrigger {
-	events: [#[id(registry="pixelmon:")] string],
+	events: [#[id="pixelmon:interaction_event"] string],
 	condition: InteractionCondition,
 	resulting_states: [PokedexRegistrationStatus],
 	player_context_key: string,
@@ -1329,7 +1829,11 @@ struct PokemonBase {
 	species: int,
 	form: string,
 	gender: Gender,
-	palette: string
+	palette: string,
+	/// Defaults to -1
+	egg_cycles?: int,
+	/// Defaults to a Poké Ball
+	ball?: string,
 }
 
 dispatch minecraft:resource[pixelmon:pokedex_region] to struct Region {
@@ -1354,7 +1858,7 @@ dispatch pixelmon:pokemon_provider_type[pixelmon:all_with_palette_tag] to struct
 struct Dex {
 	dex: int,
 	form?: string,
-	palette?: string, 
+	palette?: string,
 	gender?: Gender,
 }
 
@@ -1391,5 +1895,3550 @@ dispatch minecraft:resource[pixelmon:pokedex] to struct Pokedex {
 	secondary_color: Color,
 	text_color: Color,
 	pokemon: PokemonProvider,
-	accetpance_test: PokemonPredicate,
+	acceptance_test: PokemonPredicate,
+}
+
+// Battles
+
+enum(string) BattleRuleModifierType {
+	Context = "pixelmon:context",
+	SyncContext = "pixelmon:sync_context",
+}
+
+struct BattleRuleModifier {
+	type: #[id] BattleRuleModifierType,
+	...pixelmon:battle_modifier_type[[type]]
+}
+
+dispatch pixelmon:battle_modifier_type[pixelmon:context] to struct BattleRuleContextModifier {
+	/// The battle setting to change.
+	key: #[id] BattleRuleContextKey,
+	/// The value to give the setting. What it can be depends on the key.
+	value: pixelmon:battle_context_key[[key]],
+}
+
+dispatch pixelmon:battle_modifier_type[pixelmon:sync_context] to struct BattleRuleSyncContextModifier {
+	/// The battle setting to send to the players' games every battle tick. Set its value with a `pixelmon:context` modifier.
+	key: #[id] BattleRuleContextKey,
+}
+
+enum(string) BattleRuleContextKey {
+	/// How many Pokémon each side has out at once.
+	BattleType = "pixelmon:battle_type",
+	/// The highest level Pokémon can have in the battle. Those above it are lowered to it until the battle ends.
+	LevelCap = "pixelmon:level_cap",
+	/// Whether every Pokémon is set to the level cap for the battle. This also stops experience gain. Defaults to false.
+	RaiseToCap = "pixelmon:raise_to_cap",
+	/// Whether teams are healed before the battle, and damage, status and held item changes are undone after it. Defaults to false.
+	FullHeal = "pixelmon:full_heal",
+	/// Seconds a player has to choose an action before the game chooses for them. 0 uses the server's AFK settings.
+	TurnTime = "pixelmon:turn_time",
+	/// Whether players see the opponent's team while they select their own. Defaults to false.
+	TeamPreview = "pixelmon:team_preview",
+	/// Whether players may walk around during the battle. The server config must allow it too. Defaults to false.
+	Exitable = "pixelmon:exitable",
+	/// Whether players are stopped from forfeiting. Defaults to false.
+	CannotForfeit = "pixelmon:cannot_forfeit",
+	/// Whether the bag button is disabled. Only works if the key is also sent with a `pixelmon:sync_context` modifier. Defaults to false.
+	BagClause = "pixelmon:bag_clause",
+	/// Whether a Pokémon is immune to sleep while another in its team is asleep. Defaults to false.
+	SleepClause = "pixelmon:sleep_clause",
+	/// Whether critical hits are turned off. Defaults to false.
+	NoCrits = "pixelmon:no_crits",
+	/// Whether type effectiveness is reversed. Defaults to false.
+	InverseBattle = "pixelmon:inverse_battle",
+	/// Whether Dynamax is turned off. Defaults to false.
+	DynamaxDisabled = "pixelmon:dynamax_disabled",
+	/// Whether Terastallization is turned off. Defaults to false.
+	TerastallizationDisabled = "pixelmon:terastallization_disabled",
+	/// Which of Mega Evolution (with Z-Moves and Ultra Burst) and Dynamax can be used. Defaults to World.
+	GenMode = "pixelmon:gen_mode",
+	/// Whether Pokémon appear in the world during the battle. Defaults to true.
+	SpawnEntities = "pixelmon:spawn_entities",
+	/// Not read by the battle. Use the `pixelmon:monotype` requirement instead.
+	Monotype = "pixelmon:monotype",
+	/// Seconds to select a team. Selection is over before battle rules apply, so a rule cannot change it.
+	TeamSelect = "pixelmon:team_select",
+	/// The time left in a timed raid. The raid overwrites it as it runs.
+	BattleTimeRemaining = "pixelmon:battle_time_remaining",
+	MoneyMultiplier = "pixelmon:money_multiplier",
+	PlayerUuid = "pixelmon:player_uuid",
+	Hand = "pixelmon:hand",
+	Position = "pixelmon:position",
+	Recipe = "pixelmon:recipe",
+	Stars = "pixelmon:stars",
+	DimensionFrom = "pixelmon:dimension_from",
+	DimensionTo = "pixelmon:dimension_to",
+	Biome = "pixelmon:biome",
+	Dimension = "pixelmon:dimension",
+	Pokeball = "pixelmon:pokeball",
+	PokedexType = "pixelmon:pokedex_type",
+	CurryQuality = "pixelmon:curry_quality",
+	CurryRating = "pixelmon:curry_rating",
+	CurryFlavour = "pixelmon:curry_flavour",
+	CurryKey = "pixelmon:curry_key",
+}
+
+dispatch pixelmon:battle_context_key[
+	pixelmon:raise_to_cap,
+	pixelmon:full_heal,
+	pixelmon:team_preview,
+	pixelmon:exitable,
+	pixelmon:cannot_forfeit,
+	pixelmon:bag_clause,
+	pixelmon:sleep_clause,
+	pixelmon:no_crits,
+	pixelmon:inverse_battle,
+	pixelmon:dynamax_disabled,
+	pixelmon:terastallization_disabled,
+	pixelmon:spawn_entities,
+	pixelmon:monotype,
+] to boolean
+
+dispatch pixelmon:battle_context_key[
+	pixelmon:level_cap,
+	pixelmon:turn_time,
+	pixelmon:team_select,
+	pixelmon:stars,
+	pixelmon:curry_quality,
+] to int
+
+dispatch pixelmon:battle_context_key[
+	pixelmon:player_uuid,
+	pixelmon:dimension_from,
+	pixelmon:dimension_to,
+	pixelmon:biome,
+	pixelmon:dimension,
+	pixelmon:pokeball,
+] to string
+
+dispatch pixelmon:battle_context_key[pixelmon:battle_type] to BattleRuleFormat
+
+dispatch pixelmon:battle_context_key[pixelmon:gen_mode] to BattleRuleGenMode
+
+dispatch pixelmon:battle_context_key[pixelmon:battle_time_remaining] to struct BattleRuleTimeRemaining {
+	remaining_ticks: int,
+	total_ticks: int,
+	ticks_per_second: int,
+}
+
+dispatch pixelmon:battle_context_key[pixelmon:money_multiplier] to double
+
+dispatch pixelmon:battle_context_key[pixelmon:hand] to BattleRuleHand
+
+dispatch pixelmon:battle_context_key[pixelmon:position] to [double] @ 3
+
+dispatch pixelmon:battle_context_key[pixelmon:recipe] to #[id="recipe"] string
+
+dispatch pixelmon:battle_context_key[pixelmon:pokedex_type] to #[id] string
+
+dispatch pixelmon:battle_context_key[pixelmon:curry_rating] to BattleRuleCurryRating
+
+dispatch pixelmon:battle_context_key[pixelmon:curry_flavour] to BattleRuleCurryFlavour
+
+dispatch pixelmon:battle_context_key[pixelmon:curry_key] to BattleRuleCurryKey
+
+enum(string) BattleRuleFormat {
+	Single = "SINGLE",
+	Double = "DOUBLE",
+	Triple = "TRIPLE",
+	Rotation = "ROTATION",
+	Raid = "RAID",
+	Horde = "HORDE",
+}
+
+enum(string) BattleRuleGenMode {
+	/// Decided by the dimension, the server config and the items players have.
+	World = "World",
+	/// Dynamax only.
+	Dynamax = "Dynamax",
+	/// Mega Evolution, Z-Moves and Ultra Burst only.
+	Mega = "Mega",
+	None = "None",
+	Both = "Both",
+}
+
+enum(string) BattleRuleHand {
+	MainHand = "MAIN_HAND",
+	OffHand = "OFF_HAND",
+}
+
+enum(string) BattleRuleCurryRating {
+	Koffing = "KOFFING",
+	Wobbuffet = "WOBBUFFET",
+	Milcery = "MILCERY",
+	Copperajah = "COPPERAJAH",
+	Charizard = "CHARIZARD",
+}
+
+enum(string) BattleRuleCurryFlavour {
+	Spicy = "SPICY",
+	Dry = "DRY",
+	Sweet = "SWEET",
+	Bitter = "BITTER",
+	Sour = "SOUR",
+	None = "NONE",
+}
+
+enum(string) BattleRuleCurryKey {
+	Plain = "PLAIN",
+	Toast = "TOAST",
+	Pasta = "PASTA",
+	FriedFood = "FRIED_FOOD",
+	InstantNoodle = "INSTANT_NOODLE",
+	Burger = "BURGER",
+	Sausage = "SAUSAGE",
+	Beans = "BEANS",
+	Mushroom = "MUSHROOM",
+	Potato = "POTATO",
+	Salad = "SALAD",
+	Seasoned = "SEASONED",
+	Juicy = "JUICY",
+	Rich = "RICH",
+	Bone = "BONE",
+	Herb = "HERB",
+	Cream = "CREAM",
+	Decorative = "DECORATIVE",
+	Coconut = "COCONUT",
+	SmokePoke = "SMOKE_POKE",
+	Leek = "LEEK",
+	Apple = "APPLE",
+	BoiledEgg = "BOILED_EGG",
+	Tropical = "TROPICAL",
+	Cheese = "CHEESE",
+	Gigantamix = "GIGANTAMIX",
+}
+
+enum(string) BattleRuleRequirementType {
+	NoDuplicateItem = "pixelmon:no_duplicate_item",
+	SpecBasedBanList = "pixelmon:spec_based_ban_list",
+	SpecBasedAllowList = "pixelmon:spec_based_allow_list",
+	LogicalAnd = "pixelmon:logical_and",
+	LogicalOr = "pixelmon:logical_or",
+	ItemBan = "pixelmon:item_ban",
+	NoDuplicateSpecs = "pixelmon:no_duplicate_specs",
+	NoDuplicateSpecies = "pixelmon:no_duplicate_species",
+	/// Rejects Pokémon that know Baton Pass and can raise both Speed and another stat.
+	Speed = "pixelmon:speed",
+	/// All Pokémon in the team must share a type.
+	Monotype = "pixelmon:monotype",
+}
+
+struct BattleRuleRequirement {
+	type: #[id] BattleRuleRequirementType,
+	...pixelmon:battle_requirement_type[[type]]
+}
+
+dispatch pixelmon:battle_requirement_type[
+	pixelmon:no_duplicate_item,
+	pixelmon:no_duplicate_species,
+	pixelmon:speed,
+	pixelmon:monotype,
+] to struct {}
+
+dispatch pixelmon:battle_requirement_type[pixelmon:spec_based_ban_list] to struct BattleRuleSpecBanList {
+	/// Pokémon specs, such as `legendary` or `move:baton_pass`. A team with a Pokémon that matches any of them is rejected.
+	banned_pokemon: [string],
+}
+
+dispatch pixelmon:battle_requirement_type[pixelmon:spec_based_allow_list] to struct BattleRuleSpecAllowList {
+	/// Pokémon specs. Every Pokémon in the team must match all of them, not just one.
+	allowed_pokemon: [string],
+}
+
+dispatch pixelmon:battle_requirement_type[pixelmon:logical_and] to struct BattleRuleAllRequirements {
+	/// The team must meet all of these.
+	requirements: [BattleRuleRequirement],
+}
+
+dispatch pixelmon:battle_requirement_type[pixelmon:logical_or] to struct BattleRuleAnyRequirement {
+	/// The team must meet at least one of these.
+	requirements: [BattleRuleRequirement],
+}
+
+dispatch pixelmon:battle_requirement_type[pixelmon:item_ban] to struct BattleRuleItemBan {
+	/// Items that Pokémon in the team may not hold.
+	items: ItemHolderList,
+}
+
+dispatch pixelmon:battle_requirement_type[pixelmon:no_duplicate_specs] to struct BattleRuleNoDuplicateSpecs {
+	/// Pokémon specs. At most one Pokémon in the team may match any of them.
+	specs: [string],
+}
+
+struct BattleRuleReasonedRequirement {
+	requirement: BattleRuleRequirement,
+	/// Shown to the player when their team does not meet the requirement.
+	reason: Text,
+}
+
+dispatch minecraft:resource[pixelmon:battle_rule] to struct BattleRule {
+	/// Changes to the battle's settings, applied when it is created.
+	modifiers: [BattleRuleModifier],
+	/// Conditions that a team must meet when players select their teams.
+	requirements: [BattleRuleReasonedRequirement],
+}
+
+dispatch minecraft:resource[pixelmon:battle_rule_set] to struct BattleRuleSet {
+	/// Shown in the list of rule sets when players choose battle rules.
+	name: Text,
+	/// Shown when the rule set is selected in that list.
+	description: Text,
+	/// Shown next to the name. Defaults to no icon.
+	icon?: TextureProvider,
+	/// The fewest Pokémon a player can select for their team. Defaults to 1.
+	min_pokemon_inclusive?: int @ 1..6,
+	/// The most Pokémon a player can select for their team. Defaults to 6.
+	max_pokemon_inclusive?: int @ 1..6,
+	/// Battle rules in this set, by id or written out in full.
+	rules: [(#[id="pixelmon:battle/rule"] string | BattleRule)],
+}
+
+enum(string) BattleAIType {
+	/// Never chooses a move.
+	NoOp = "pixelmon:no_op",
+	Random = "pixelmon:random",
+	Aggressive = "pixelmon:aggressive",
+	Tactical = "pixelmon:tactical",
+	Raid = "pixelmon:raid",
+	Advanced = "pixelmon:advanced",
+	/// Simulates the coming turns and scores the results. The only type with settings.
+	Kingfisher = "pixelmon:kingfisher",
+}
+
+struct BattleAILogic {
+	type: #[id] BattleAIType,
+	...pixelmon:battle_ai_type[[type]]
+}
+
+dispatch minecraft:resource[pixelmon:battle_ai] to struct BattleAI {
+	name: Text,
+	/// How the AI chooses its actions.
+	ai: BattleAILogic,
+}
+
+dispatch pixelmon:battle_ai_type[
+	pixelmon:no_op,
+	pixelmon:random,
+	pixelmon:aggressive,
+	pixelmon:tactical,
+	pixelmon:raid,
+	pixelmon:advanced,
+] to struct {}
+
+dispatch pixelmon:battle_ai_type[pixelmon:kingfisher] to struct BattleAIKingfisher {
+	/// Scores the state of a battle. Higher is better for the AI.
+	evaluator: BattleAIEvaluator,
+	settings: BattleAIKingfisherSettings,
+}
+
+struct BattleAIKingfisherSettings {
+	/// Whether to write the AI's reasoning to the server log and the battle log.
+	debug: boolean,
+	/// Whether simulated turns use the real battle's random state instead of a new one.
+	copy_random_state: boolean,
+	search: BattleAISearchSettings,
+	action_generation: BattleAIActionGeneration,
+	/// What each evaluator module's score is multiplied by. A module that is not listed counts for nothing.
+	evaluation: struct {
+		[BattleAIModuleType]: double,
+	},
+}
+
+struct BattleAISearchSettings {
+	/// Turns to look ahead, counting the current one. Use 2 or more, as the results of moves are not scored at 1. Higher values take much longer to compute.
+	depth: int,
+	/// Score for a battle that the AI has won.
+	terminal_win_score: double,
+	/// Score for a battle that the AI has lost. The game reverses its sign, so a positive number is a penalty.
+	terminal_loss_score: double,
+	/// Score for a battle that ended in a draw.
+	terminal_draw_score: double,
+	/// Steps that simulating one turn may take before the simulation fails with an error. Defaults to 100.
+	simulation_step_limit?: int,
+}
+
+enum(string) BattleAIMemoryMode {
+	/// Knows only the opposing moves and Pokémon it has seen or guessed.
+	Standard = "pixelmon:standard",
+	/// Knows the opponent's real moves and whole team.
+	Cheat = "pixelmon:cheat",
+}
+
+struct BattleAIActionGeneration {
+	/// What the AI knows about the opponent.
+	memory_mode: #[id] BattleAIMemoryMode,
+	/// Whether the AI considers switching Pokémon.
+	consider_switches: boolean,
+	/// Whether to pick straight away when only one action is possible, such as when locked into a move.
+	check_forced_moves: boolean,
+	/// Whether to pick a move that is sure to knock out the target without comparing other options.
+	check_immediate_tactical_options: boolean,
+}
+
+enum(string) BattleAIEvaluatorType {
+	Standard = "pixelmon:standard",
+}
+
+struct BattleAIEvaluator {
+	type: #[id] BattleAIEvaluatorType,
+	...pixelmon:battle_evaluator_type[[type]]
+}
+
+dispatch pixelmon:battle_evaluator_type[pixelmon:standard] to struct BattleAIStandardEvaluator {
+	/// Each module scores one part of the battle. Set how much each one counts under `evaluation` in the settings.
+	modules: [BattleAIModule],
+}
+
+enum(string) BattleAIModuleType {
+	/// Remaining health and Pokémon.
+	Resources = "pixelmon:resources",
+	/// Damage that the active Pokémon can deal to each other.
+	MatchUp = "pixelmon:match_up",
+	/// Status conditions such as burn and sleep.
+	Status = "pixelmon:status",
+	/// Stat changes, weather, terrain, Trick Room, hazards and screens.
+	BoardControl = "pixelmon:board_control",
+	/// How many useful options each side has.
+	Flexibility = "pixelmon:flexibility",
+	/// Moves that can harm their user, and risky abilities and statuses on the target.
+	Risk = "pixelmon:risk",
+}
+
+struct BattleAIModule {
+	type: #[id] BattleAIModuleType,
+	...pixelmon:battle_evaluation_module_type[[type]]
+}
+
+dispatch pixelmon:battle_evaluation_module_type[pixelmon:resources] to struct BattleAIResourcesModule {
+	/// Whether the health of the AI's own team counts.
+	consider_team: boolean,
+	/// Whether the health of the opposing team counts.
+	consider_opponent_team: boolean,
+	/// Whether the number of Pokémon the AI has left counts.
+	consider_team_alive_count: boolean,
+	/// Whether the number of Pokémon the opponent has left counts.
+	consider_opponent_team_alive_count: boolean,
+	/// Points for each percent of health. Defaults to 1.
+	health_weight?: double,
+	/// Points for each Pokémon that has not fainted. Defaults to 100.
+	alive_count_weight?: double,
+}
+
+dispatch pixelmon:battle_evaluation_module_type[pixelmon:match_up] to struct BattleAIMatchUpModule {
+	/// Whether damage that the AI's side can deal adds to the score. Defaults to true.
+	consider_team?: boolean,
+	/// Whether damage that the opposing side can deal lowers the score. Defaults to true.
+	consider_opponent_team?: boolean,
+	/// Whether to add the speed bonus for a Pokémon that moves first. Defaults to true.
+	consider_speed?: boolean,
+	/// Whether to add the knockout bonus for a Pokémon that can knock out its target. Defaults to true.
+	consider_knockout_power?: boolean,
+	/// Share of the target's maximum health, where 1 is all of it, that the best move must exceed for the bonuses to apply. Defaults to 0.25.
+	min_pressure_for_further_consideration?: double,
+	/// Points for moving first. Defaults to 10.
+	speed_weight?: double,
+	/// Points for being able to knock out the target. Defaults to 20.
+	knockout_power_weight?: double,
+}
+
+dispatch pixelmon:battle_evaluation_module_type[pixelmon:status] to struct BattleAIStatusModule {
+	/// Whether status conditions on the AI's own team lower the score. Defaults to true.
+	consider_team_status?: boolean,
+	/// Whether status conditions on the opposing team raise the score. Defaults to true.
+	consider_opponent_team_status?: boolean,
+	/// What the points are multiplied by for Pokémon that are in play. Defaults to 1.5.
+	on_field_multiplier?: double,
+	/// Defaults to 25.
+	sleep_weight?: double,
+	/// Defaults to 25.
+	freeze_weight?: double,
+	/// Defaults to 15.
+	burn_weight?: double,
+	/// Defaults to 15.
+	paralysis_weight?: double,
+	/// Defaults to 10.
+	poison_weight?: double,
+	/// Defaults to 15.
+	poison_badly_weight?: double,
+}
+
+dispatch pixelmon:battle_evaluation_module_type[pixelmon:board_control] to struct BattleAIBoardControlModule {
+	/// Points for raised and lowered stats.
+	stat_stages?: BattleAIStatStages,
+	/// What each weather is worth. Weathers that are not listed count for nothing.
+	weather?: [BattleAIWeatherSetting],
+	/// What each terrain is worth. Terrains that are not listed count for nothing.
+	terrain?: [BattleAITerrainSetting],
+	/// Points for Trick Room, which lets slower Pokémon move first.
+	trick_room?: BattleAITrickRoom,
+	/// What hazards, screens and other conditions on each side are worth.
+	side_conditions?: [BattleAISideCondition],
+	/// Points for switching out with a move such as U-turn, Volt Switch or Baton Pass.
+	pivot_momentum?: BattleAIPivotMomentum,
+}
+
+struct BattleAIStatStages {
+	/// Defaults to true.
+	enabled?: boolean,
+	/// Points for each Attack stage. Defaults to 5.
+	attack_weight?: double,
+	/// Points for each Special Attack stage. Defaults to 5.
+	special_attack_weight?: double,
+	/// Points for each Speed stage. Defaults to 5.
+	speed_weight?: double,
+	/// Points for each Defense stage. Defaults to 3.
+	defense_weight?: double,
+	/// Points for each Special Defense stage. Defaults to 3.
+	special_defense_weight?: double,
+}
+
+struct BattleAIMoveBonus {
+	/// The move's English name as shown in game, such as `Solar Beam`. `solar_beam` does not match.
+	move: string,
+	/// Points for each active Pokémon that knows the move.
+	weight: double,
+}
+
+enum(string) BattleAIWeather {
+	Sunny = "Sunny",
+	Rainy = "Rainy",
+	Sandstorm = "Sandstorm",
+	Hail = "Hail",
+	Snow = "Snow",
+	MysteriousAirCurrent = "MysteriousAirCurrent",
+}
+
+struct BattleAIWeatherSetting {
+	/// The weather these points apply to.
+	weather_type: BattleAIWeather,
+	/// Whether to score the AI's own active Pokémon.
+	consider_team: boolean,
+	/// Whether to score the opposing active Pokémon.
+	consider_opponent_team: boolean,
+	/// Pokémon types that benefit from the weather.
+	beneficial_types: TypeHolderList,
+	/// Points for each active Pokémon that has one of those types.
+	beneficial_type_weight: double,
+	/// Points taken off for each active Pokémon that has none of those types.
+	non_beneficial_type_penalty_weight: double,
+	/// Move types that benefit from the weather.
+	beneficial_move_types: TypeHolderList,
+	/// Points for each active Pokémon that knows a move of one of those types.
+	beneficial_move_type_weight: double,
+	/// Points for knowing specific moves.
+	move_bonuses: [BattleAIMoveBonus],
+	/// Move types that the weather makes worse.
+	penalized_move_types: TypeHolderList,
+	/// Points taken off for each active Pokémon that knows a move of one of those types.
+	penalized_move_type_weight: double,
+}
+
+enum(string) BattleAITerrain {
+	None = "none",
+	Electric = "electric",
+	Grassy = "grassy",
+	Misty = "misty",
+	Psychic = "psychic",
+}
+
+struct BattleAITerrainSetting {
+	/// The terrain these points apply to.
+	terrain_type: BattleAITerrain,
+	/// Whether to score the AI's own active Pokémon.
+	consider_team: boolean,
+	/// Whether to score the opposing active Pokémon.
+	consider_opponent_team: boolean,
+	/// Whether to skip Pokémon that are off the ground. Defaults to true.
+	only_grounded?: boolean,
+	/// Points for each active Pokémon that is scored, whatever its type. Defaults to 0.
+	base_score?: double,
+	/// Pokémon types that benefit from the terrain.
+	type_bonus: TypeHolderList,
+	/// Points for each active Pokémon that has one of those types. Defaults to 10.
+	type_bonus_weight?: double,
+	/// Points taken off for each active Pokémon that has none of those types. Defaults to 0.
+	non_type_penalty_weight?: double,
+	/// Move types that benefit from the terrain.
+	type_move_bonus: TypeHolderList,
+	/// Points for each active Pokémon that knows a move of one of those types. Defaults to 10.
+	type_move_bonus_weight?: double,
+	/// Points for knowing specific moves.
+	move_bonuses: [BattleAIMoveBonus],
+	/// Move types that the terrain makes worse.
+	move_type_penalty: TypeHolderList,
+	/// Points taken off for each active Pokémon that knows a move of one of those types. Defaults to 7.5.
+	move_type_penalty_weight?: double,
+}
+
+struct BattleAITrickRoom {
+	/// Defaults to true.
+	enabled?: boolean,
+	/// Points for each opposing active Pokémon that is faster than the AI's, and taken off for each that is slower. Defaults to 20.
+	speed_advantage_weight?: double,
+	/// Extra points based on how much damage the two Pokémon can deal to each other. Defaults to 10.
+	pressure_weight?: double,
+}
+
+struct BattleAISideCondition {
+	/// The status to look for on the active Pokémon of each side.
+	condition: BattleAIStatus,
+	/// Whether to score the condition on the AI's own side. Defaults to true.
+	consider_team?: boolean,
+	/// Whether to score the condition on the opposing side. Defaults to true.
+	consider_opponent_team?: boolean,
+	/// Points taken off when the AI's own side has the condition. Use a negative number for a helpful one. Defaults to 10.
+	team_penalty?: double,
+	/// Points added when the opposing side has the condition. Use a negative number for one that helps them. Defaults to 10.
+	opponent_team_bonus?: double,
+	/// Extra points for each Pokémon that side has left to send in. Defaults to 0.
+	per_bench_bonus?: double,
+}
+
+struct BattleAIPivotMomentum {
+	/// Defaults to true.
+	enabled?: boolean,
+	/// Points for each benched Pokémon whose last move was one of these. Defaults to 0.
+	bonus?: double,
+}
+
+dispatch pixelmon:battle_evaluation_module_type[pixelmon:flexibility] to struct BattleAIFlexibilityModule {
+	/// Points for the number of actions that each active Pokémon can take.
+	active_action?: BattleAIActiveAction,
+	/// Points for healthy Pokémon that are not in play.
+	bench?: BattleAIBench,
+	/// Points for having a Pokémon that can deal with each opposing active Pokémon.
+	answer_coverage?: BattleAIAnswerCoverage,
+}
+
+struct BattleAIActiveAction {
+	/// Defaults to true.
+	enabled?: boolean,
+	/// Whether to score the AI's own team. Defaults to true.
+	consider_team?: boolean,
+	/// Whether to score the opposing team. Defaults to true.
+	consider_opponent_team?: boolean,
+	/// Points taken off for a Pokémon with at most one possible action. Defaults to 15.
+	constrained_action_penalty?: double,
+	/// Points for each possible action after the first. Defaults to 5.
+	additional_legal_move_weight?: double,
+}
+
+struct BattleAIBench {
+	/// Defaults to true.
+	enabled?: boolean,
+	/// Whether to score the AI's own team. Defaults to true.
+	consider_team?: boolean,
+	/// Whether to score the opposing team. Defaults to true.
+	consider_opponent_team?: boolean,
+	/// Points for each benched Pokémon. Defaults to 10.
+	healthy_bench_pokemon_base_score?: double,
+	/// Points for each percent of health a benched Pokémon has. Defaults to 10.
+	bench_health_percent_weight?: double,
+}
+
+struct BattleAIAnswerCoverage {
+	/// Defaults to true.
+	enabled?: boolean,
+	/// Whether to score the AI's own team. Defaults to true.
+	consider_team?: boolean,
+	/// Whether to score the opposing team. Defaults to true.
+	consider_opponent_team?: boolean,
+	/// Share of the target's maximum health, where 1 is all of it, that a Pokémon must be able to deal to count as an answer. Defaults to 0.5.
+	threatening_damage_threshold?: double,
+	/// An answer that does not move first must take less than this share of its maximum health from the target. Defaults to 0.5.
+	survivable_incoming_damage_threshold?: double,
+	/// Points for each opposing active Pokémon that the team has an answer to. Defaults to 20.
+	answer_coverage_bonus?: double,
+}
+
+dispatch pixelmon:battle_evaluation_module_type[pixelmon:risk] to struct BattleAIRiskModule {
+	/// Whether risks to the AI's own active Pokémon lower the score. Defaults to true.
+	consider_team?: boolean,
+	/// Whether risks to the opposing active Pokémon raise the score. Defaults to true.
+	consider_opponent_team?: boolean,
+	/// Whether to score every move that a Pokémon can use. Defaults to true.
+	consider_available_moves?: boolean,
+	/// Whether to score the move that a Pokémon last chose. Defaults to true.
+	consider_last_attack?: boolean,
+	/// Points used for any risk below whose weight is 0. Defaults to 12.
+	default_risk_weight?: double,
+	/// What the points for the last chosen move are multiplied by. Defaults to 5.
+	last_attack_multiplier?: double,
+	/// Abilities that make it risky to attack a Pokémon.
+	ability_risks?: [BattleAIAbilityRisk],
+	/// Moves that are risky for the Pokémon using them.
+	move_risks?: [BattleAIMoveRisk],
+	/// Statuses that make it risky to attack a Pokémon.
+	status_risks?: [BattleAIStatusRisk],
+}
+
+enum(string) BattleAIRiskTrigger {
+	Any = "any",
+	Damaging = "damaging",
+	Contact = "contact",
+	NonContact = "non_contact",
+	Physical = "physical",
+	Special = "special",
+	/// Moves in the Status category.
+	Status = "status",
+}
+
+struct BattleAIAbilityRisk {
+	/// The ability's name without spaces, such as `flamebody`.
+	ability: string,
+	/// Which moves the risk applies to. Defaults to any.
+	trigger?: BattleAIRiskTrigger,
+	/// Defaults to 12.
+	weight?: double,
+}
+
+struct BattleAIMoveRisk {
+	/// The move's English name, such as `Brave Bird` or `brave_bird`. Keep hyphens, as in `self-destruct`.
+	move: string,
+	/// The risk only applies if the move is of this kind. Defaults to any.
+	trigger?: BattleAIRiskTrigger,
+	/// Defaults to 12.
+	weight?: double,
+}
+
+struct BattleAIStatusRisk {
+	status: BattleAIStatus,
+	/// Defaults to 12.
+	weight?: double,
+}
+
+enum(string) BattleAIStatus {
+	Burn = "Burn",
+	Confusion = "Confusion",
+	Cursed = "Cursed",
+	Infatuated = "Infatuated",
+	Flee = "Flee",
+	Flinch = "Flinch",
+	Flying = "Flying",
+	Freeze = "Freeze",
+	Leech = "Leech",
+	LightScreen = "LightScreen",
+	Mist = "Mist",
+	Paralysis = "Paralysis",
+	Poison = "Poison",
+	PoisonBadly = "PoisonBadly",
+	Protect = "Protect",
+	SafeGuard = "SafeGuard",
+	Sleep = "Sleep",
+	SmackedDown = "SmackedDown",
+	Substitute = "Substitute",
+	Sunny = "Sunny",
+	Wait = "Wait",
+	TrickRoom = "TrickRoom",
+	Perish = "Perish",
+	Yawn = "Yawn",
+	Disable = "Disable",
+	Immobilize = "Immobilize",
+	Recharge = "Recharge",
+	AquaRing = "AquaRing",
+	UnderGround = "UnderGround",
+	Transformed = "Transformed",
+	MeanLook = "MeanLook",
+	NoRetreat = "NoRetreat",
+	FutureSight = "FutureSight",
+	MagnetRise = "MagnetRise",
+	Spikes = "Spikes",
+	ToxicSpikes = "ToxicSpikes",
+	StealthRock = "StealthRock",
+	Steelsurge = "Steelsurge",
+	PartialTrap = "PartialTrap",
+	GMaxRepeatDamage = "GMaxRepeatDamage",
+	Reflect = "Reflect",
+	Submerged = "Submerged",
+	Raging = "Raging",
+	Telekinesis = "Telekinesis",
+	Tailwind = "Tailwind",
+	DestinyBond = "DestinyBond",
+	Taunt = "Taunt",
+	TempMoveset = "TempMoveset",
+	HealingWish = "HealingWish",
+	Roosting = "Roosting",
+	Wish = "Wish",
+	Encore = "Encore",
+	Focus = "Focus",
+	MagicCoat = "MagicCoat",
+	Ingrain = "Ingrain",
+	Stockpile = "Stockpile",
+	Snatch = "Snatch",
+	Minimize = "Minimize",
+	Gravity = "Gravity",
+	Hail = "Hail",
+	Rainy = "Rainy",
+	Sandstorm = "Sandstorm",
+	Torment = "Torment",
+	Foresight = "Foresight",
+	GastroAcid = "GastroAcid",
+	GuardSplit = "GuardSplit",
+	PowerSplit = "PowerSplit",
+	WonderRoom = "WonderRoom",
+	LockOn = "LockOn",
+	GlaiveRush = "GlaiveRush",
+	Endure = "Endure",
+	WideGuard = "WideGuard",
+	Charge = "Charge",
+	Nightmare = "Nightmare",
+	MeFirst = "MeFirst",
+	PowerTrick = "PowerTrick",
+	Autotomize = "Autotomize",
+	DefenseCurl = "DefenseCurl",
+	SkyDropping = "SkyDropping",
+	SkyDropped = "SkyDropped",
+	FollowMe = "FollowMe",
+	Imprison = "Imprison",
+	HealBlock = "HealBlock",
+	MudSport = "MudSport",
+	WaterSport = "WaterSport",
+	FirePledge = "FirePledge",
+	GrassPledge = "GrassPledge",
+	WaterPledge = "WaterPledge",
+	HelpingHand = "HelpingHand",
+	QuickGuard = "QuickGuard",
+	Embargo = "Embargo",
+	Grudge = "Grudge",
+	LuckyChant = "LuckyChant",
+	MagicRoom = "MagicRoom",
+	LunarDance = "LunarDance",
+	Vanish = "Vanish",
+	MultiTurn = "MultiTurn",
+	Bide = "Bide",
+	Uproar = "Uproar",
+	EchoedVoice = "EchoedVoice",
+	FuryCutter = "FuryCutter",
+	DarkAura = "DarkAura",
+	FairyAura = "FairyAura",
+	CraftyShield = "CraftyShield",
+	None = "None",
+	ElectricTerrain = "ElectricTerrain",
+	Electrify = "Electrify",
+	FairyLock = "FairyLock",
+	GrassyTerrain = "GrassyTerrain",
+	IonDeluge = "IonDeluge",
+	KingsShield = "KingsShield",
+	BanefulBunker = "BanefulBunker",
+	MatBlock = "MatBlock",
+	MistyTerrain = "MistyTerrain",
+	Powder = "Powder",
+	SpikyShield = "SpikyShield",
+	StickyWeb = "StickyWeb",
+	PsychicTerrain = "PsychicTerrain",
+	MysteriousAirCurrent = "MysteriousAirCurrent",
+	AuroraVeil = "AuroraVeil",
+	BeakBlast = "BeakBlast",
+	SpeedSwap = "SpeedSwap",
+	TarShot = "TarShot",
+	ShellTrap = "ShellTrap",
+	ThroatChop = "ThroatChop",
+	MaxGuard = "MaxGuard",
+	Obstruct = "Obstruct",
+	LaserFocus = "LaserFocus",
+	Frostbite = "Frostbite",
+	Drowsy = "Drowsy",
+	Splinters = "Splinters",
+	Obscured = "Obscured",
+	LunarBlessing = "LunarBlessing",
+	PowerShift = "PowerShift",
+	Fixated = "Fixated",
+	SpringtideStorm = "SpringtideStorm",
+	SaltCure = "SaltCure",
+	BerryEaten = "BerryEaten",
+	Commanded = "Commanded",
+	InMouth = "InMouth",
+	ParadoxBoost = "ParadoxBoost",
+	SilkTrap = "SilkTrap",
+	StoredBoosts = "StoredBoosts",
+	StoredBoostsTargeted = "StoredBoostsTargeted",
+	Overlord = "Overlord",
+	Snow = "Snow",
+	OfRuinTracker = "OfRuinTracker",
+	MoveOrderModifier = "MoveOrderModifier",
+	InPursuit = "InPursuit",
+	SyrupBomb = "SyrupBomb",
+	BurningBulwark = "BurningBulwark",
+	ZPowerHeal = "ZPowerHeal",
+	ChiStrike = "ChiStrike",
+	Pumped = "Pumped",
+}
+
+enum(string) BattleAIPuzzleType {
+	/// The AI must choose one of the listed moves.
+	CorrectMoveChoice = "pixelmon:correct_move_choice",
+	/// The AI must switch to one of the listed Pokémon.
+	CorrectSwitchChoice = "pixelmon:correct_switch_choice",
+	/// The AI must score one move above another.
+	PreferredMoveOver = "pixelmon:preferred_move_over",
+}
+
+struct BattleAIPuzzleLogic {
+	type: #[id] BattleAIPuzzleType,
+	/// Whether to use the `pixelmon:debug_kingfisher` AI, which logs its reasoning. Defaults to false.
+	debug?: boolean,
+	...pixelmon:puzzle_type[[type]]
+}
+
+dispatch pixelmon:puzzle_type[pixelmon:correct_move_choice] to struct BattleAIMovePuzzle {
+	/// English names of the moves that pass, written exactly as in game, such as `Play Rough`.
+	valid_move_names: [string],
+}
+
+dispatch pixelmon:puzzle_type[pixelmon:correct_switch_choice] to struct BattleAISwitchPuzzle {
+	/// Species names of the Pokémon that pass, written exactly as in game, such as `Skarmory`.
+	valid_switch_names: [string],
+}
+
+dispatch pixelmon:puzzle_type[pixelmon:preferred_move_over] to struct BattleAIPreferredMovePuzzle {
+	/// English name of the move that must score higher, such as `Play Rough`. The first Pokémon in team one must know it.
+	preferred_move: string,
+	/// English name of the move that must score lower. The first Pokémon in team one must know it.
+	disfavored_move: string,
+}
+
+/// A test position for the Kingfisher AI. The game loads these but does not run them by itself.
+dispatch minecraft:resource[pixelmon:battle_ai_puzzle] to struct BattleAIPuzzle {
+	id: string,
+	/// Defaults to false.
+	experimental?: boolean,
+	/// A label for the kind of decision being tested, such as `lethal_detection`.
+	category: string,
+	/// Notes that explain the right answer.
+	reasoning: [string],
+	/// Pokémon specs for the AI's team, first Pokémon in play. All are set to level 100 with perfect IVs, no EVs and a neutral nature.
+	team_one: [string],
+	/// Pokémon specs for the opposing team, set up in the same way.
+	team_two: [string],
+	/// What the AI must do to pass.
+	type: BattleAIPuzzleLogic,
+}
+
+// Battle animations, battle scenes and camera filters
+
+dispatch minecraft:resource[pixelmon:battle_animation] to struct BattleAnimation {
+	/// The interaction event, or events, that can start this animation.
+	trigger: (
+		#[id="pixelmon:interaction_event"] string |
+		[#[id="pixelmon:interaction_event"] string]
+	),
+	/// Checked each time a trigger fires. The animation only plays when it passes.
+	condition: InteractionCondition,
+	/// Named points in time, in ticks from the start of the animation. Actions can use these names in `from` and `to`.
+	markers: struct {
+		[string]: int,
+	},
+	/// The actions that make up the animation.
+	actions: [AnimationScheduledAction],
+	/// Who the animation plays for in battles with several lanes, such as raids. Defaults to `lane`.
+	audience?: AnimationAudience,
+}
+
+enum(string) AnimationAudience {
+	/// Everyone in the whole battle.
+	Global = "global",
+	/// Only the lane that the user and the target are in.
+	Lane = "lane",
+}
+
+struct AnimationScheduledAction {
+	/// The channel this action runs in. An action that finds its channel busy is handled by `policy`. Any name can be used.
+	channel: string,
+	/// How widely the channel is shared. Defaults to `global`.
+	channel_scope?: AnimationChannelScope,
+	/// When the action starts: a tick, or the name of a marker.
+	from: AnimationTime,
+	/// When the action is stopped if it is still running: a tick, or the name of a marker. Use -1 to let it run until it finishes by itself.
+	to: AnimationTime,
+	/// What happens when the channel is still busy as this action is due to start.
+	policy: AnimationChannelPolicy,
+	/// Whether the battle waits for this action to finish.
+	blocks_battle: boolean,
+	/// Whether the action also waits for players' games to report that they have finished showing it.
+	client_acknowledge: AnimationClientAcknowledgement,
+	action: AnimationAction,
+}
+
+/// A tick, or the name of one of the animation's markers.
+type AnimationTime = (
+	int |
+	string
+)
+
+enum(string) AnimationChannelScope {
+	/// Shared by the whole battle.
+	Global = "global",
+	/// Separate for each lane of the battle.
+	Lane = "lane",
+	/// Separate for each position on the battlefield within a lane.
+	Slot = "slot",
+}
+
+enum(string) AnimationChannelPolicy {
+	/// Start anyway, alongside what is already running.
+	Parallel = "parallel",
+	/// Stop what is running in the channel, then start.
+	Replace = "replace",
+	/// Wait for the channel to be free, then start.
+	Queue = "queue",
+	/// Skip this action.
+	IgnoreIfBusy = "ignore_if_busy",
+}
+
+struct AnimationClientAcknowledgement {
+	/// The longest time to wait for players' games, in ticks. Use 0 to not wait at all.
+	timeout_ticks: int,
+	/// What to do when the time runs out before every player's game has reported back.
+	timeout_policy: AnimationTimeoutPolicy,
+	/// An extra action to start when the time runs out.
+	timeout_fallback?: AnimationScheduledAction,
+}
+
+enum(string) AnimationTimeoutPolicy {
+	/// Stop waiting and carry on as normal.
+	Continue = "continue",
+	/// Stop this action at once.
+	FinishAction = "finish_action",
+	/// Stop the whole animation.
+	CancelTimeline = "cancel_timeline",
+}
+
+enum(string) AnimationSubject {
+	/// The Pokémon that the animation is about, such as the one using the move.
+	User = "user",
+	/// The Pokémon being targeted.
+	Target = "target",
+	/// The battle itself, with no Pokémon or trainer.
+	Battle = "battle",
+	/// The trainer of the user.
+	UserOwner = "user_owner",
+	/// The trainer of the target.
+	TargetOwner = "target_owner",
+}
+
+enum(string) AnimationTarget {
+	User = "USER",
+	Target = "TARGET",
+}
+
+enum(string) AnimationEasing {
+	/// The same speed throughout.
+	Linear = "LINEAR",
+	/// Starts slowly and speeds up.
+	EaseIn = "EASE_IN",
+	/// Starts quickly and slows down.
+	EaseOut = "EASE_OUT",
+}
+
+enum(string) AnimationActionType {
+	Attack = "pixelmon:attack",
+	AttackMovement = "pixelmon:attack_movement",
+	AttackEffect = "pixelmon:attack_effect",
+	LeapForward = "pixelmon:leap_forward",
+	Run = "pixelmon:run",
+	VerticalStomp = "pixelmon:vertical_stomp",
+	Delayed = "pixelmon:delayed",
+	OnLanded = "pixelmon:on_landed",
+	SceneBlock = "pixelmon:scene_block",
+	Camera = "pixelmon:camera",
+	CameraShake = "pixelmon:camera_shake",
+	EvolutionCinematic = "pixelmon:evolution_cinematic",
+	Model = "pixelmon:model",
+	PokemonAnimation = "pixelmon:pokemon_animation",
+	PokemonVisibility = "pixelmon:pokemon_visibility",
+	PokemonTeraEffect = "pixelmon:pokemon_tera_effect",
+	PokemonFormChange = "pixelmon:pokemon_form_change",
+	PokemonEvolve = "pixelmon:pokemon_evolve",
+	PokemonGlow = "pixelmon:pokemon_glow",
+	PokemonScale = "pixelmon:pokemon_scale",
+	PokemonDynamax = "pixelmon:pokemon_dynamax",
+	PokemonCry = "pixelmon:pokemon_cry",
+	PokemonHover = "pixelmon:pokemon_hover",
+	PokemonSpin = "pixelmon:pokemon_spin",
+	UiVisibility = "pixelmon:ui_visibility",
+	Particle = "pixelmon:particle",
+	Sound = "pixelmon:sound",
+	PokemonUiCurrentHealth = "pixelmon:pokemon_ui_current_health",
+	PokemonUiHealth = "pixelmon:pokemon_ui_health",
+	PokemonUiFaint = "pixelmon:pokemon_ui_faint",
+	PokemonUiSwitchIn = "pixelmon:pokemon_ui_switch_in",
+	PokemonUiSwitchOut = "pixelmon:pokemon_ui_switch_out",
+	BattleExit = "pixelmon:battle_exit",
+}
+
+struct AnimationAction {
+	type: #[id] AnimationActionType,
+	...pixelmon:battle_animation_action_type[[type]],
+}
+
+/// Shows a model as part of a move. Only works in animations that are started by a move with a user and a target.
+dispatch pixelmon:battle_animation_action_type[pixelmon:attack] to struct AnimationAttackAction {
+	model: AnimationModelLocator,
+	/// The name of the model's animation to play, such as `idle`.
+	animation: string,
+	/// When the model disappears.
+	lifetime: AnimationLifetime,
+	/// Where the model is and how it moves.
+	transform: AnimationTransform,
+}
+
+/// Pushes the user in a fixed direction.
+dispatch pixelmon:battle_animation_action_type[pixelmon:attack_movement] to struct AnimationAttackMovementAction {
+	/// The velocity given to the user each tick, in blocks per tick along the world's x, y and z axes.
+	motion: [float] @ 3,
+	duration_ticks: int,
+}
+
+/// Plays one of the built in move particle effects. Only works in animations that are started by a move with a user and a target.
+dispatch pixelmon:battle_animation_action_type[pixelmon:attack_effect] to struct AnimationAttackEffectAction {
+	effect: AnimationEffect,
+	/// Whether the effect starts at the user's feet instead of its middle.
+	grounded_start_position: boolean,
+	/// Whether the effect ends at the target's feet instead of its middle.
+	grounded_end_position: boolean,
+}
+
+/// Makes the user hop towards the target. Unless it is flying, it hops again on tick 13.
+dispatch pixelmon:battle_animation_action_type[pixelmon:leap_forward] to struct AnimationLeapForwardAction {
+	duration_ticks: int,
+}
+
+/// Makes the user charge at the target.
+dispatch pixelmon:battle_animation_action_type[pixelmon:run] to struct AnimationRunAction {
+	/// The speed at which the user stops accelerating, in blocks per tick.
+	max_user_velocity: double,
+	/// How fast the user sets off. It covers this many tenths of the distance to the target each tick. Use 0 to start from standing.
+	initial_velocity: double,
+	/// How quickly the user speeds up. Each tick adds this many hundredths of the distance to the target. Use -1000 for the move's power divided by 40.
+	acceleration: double,
+	/// Whether the target is knocked back, further the more damage it takes. When false, the user runs through the target, then is hidden and put back where it started.
+	knockback: boolean,
+	/// Whether both Pokémon are put back where they started, on tick 45. Hidden Pokémon show again on tick 50, so `duration_ticks` needs to be more than 50.
+	return_to_start: boolean,
+	duration_ticks: int,
+}
+
+/// Makes the user jump up and slam down, with an effect on landing.
+dispatch pixelmon:battle_animation_action_type[pixelmon:vertical_stomp] to struct AnimationVerticalStompAction {
+	/// The upward velocity of the jump, in blocks per tick. Use 0 to base it on the move's power.
+	jump_power: float,
+	/// The vertical velocity of the slam, in blocks per tick. This should be negative to go down. Use 0 to base it on the move's power.
+	land_power: float,
+	/// The particle effect played when the user lands.
+	landing_effect: AnimationEffect,
+	/// The longest this action can last, in ticks. It ends earlier if 20 ticks have passed since the landing effect.
+	duration_ticks: int,
+}
+
+/// Waits before running another action.
+dispatch pixelmon:battle_animation_action_type[pixelmon:delayed] to struct AnimationDelayedAction {
+	/// How long to wait, in ticks.
+	tick_delay: int,
+	action: AnimationAction,
+}
+
+/// Runs another action once a Pokémon that was in the air is back on the ground.
+dispatch pixelmon:battle_animation_action_type[pixelmon:on_landed] to struct AnimationOnLandedAction {
+	/// The Pokémon to wait for. Defaults to `user`.
+	subject?: AnimationSubject,
+	/// Stops waiting for the landing after this many ticks and runs the action anyway. Defaults to 60.
+	timeout_ticks?: int,
+	/// How many ticks to wait after the landing before running the action. Defaults to 2.
+	settle_ticks?: int,
+	action: AnimationAction,
+}
+
+/// Temporarily changes a block of the battle scene. Does nothing when the battle has no scene.
+dispatch pixelmon:battle_animation_action_type[pixelmon:scene_block] to struct AnimationSceneBlockAction {
+	/// The position of the block. The scene is drawn around where the player stands, and this uses the same world coordinates.
+	scene_position: [int] @ 3,
+	/// The block to show.
+	block: BlockState,
+	/// How many ticks to wait before changing the block.
+	start_tick: int,
+	/// How many ticks the block stays changed before it is put back.
+	duration_ticks: int,
+}
+
+/// Moves the camera to a Pokémon or trainer, and hides the HUD while it runs.
+dispatch pixelmon:battle_animation_action_type[pixelmon:camera] to struct AnimationCameraAction {
+	/// What the camera is placed at. `battle` uses the battle scene's `camera_pos` marker.
+	camera: AnimationSubject,
+	/// What the camera looks at. `battle` uses the battle scene's `player_pos` marker.
+	focus: AnimationSubject,
+	/// Moves the camera away from the eyes of its subject, in blocks. With no offset, the camera sits one block above the subject. Defaults to [0, 0, 0].
+	camera_offset?: [double] @ 3,
+	/// Moves the point being looked at away from the eyes of its subject, in blocks. Defaults to [0, 0, 0].
+	focus_offset?: [double] @ 3,
+	/// Which way the axes of `camera_offset` point. Defaults to `world`.
+	camera_offset_mode?: AnimationCameraOffsetMode,
+	/// Which way the axes of `focus_offset` point. Defaults to `world`.
+	focus_offset_mode?: AnimationCameraOffsetMode,
+	/// Limits forward offsets in the `opposing_subject` mode so that the camera does not end up inside the other Pokémon. Defaults to true.
+	clamp_distance?: boolean,
+	/// Multiplies the offsets by the size of the subject, so that large and small Pokémon are framed alike. Defaults to false.
+	scale_with_subject?: boolean,
+	/// Leaves the camera where the shot ended instead of returning it to where it was before. Defaults to false.
+	keep_position?: boolean,
+	duration_ticks: int,
+}
+
+enum(string) AnimationCameraOffsetMode {
+	/// The world's x, y and z axes.
+	World = "world",
+	/// Relative to the way the subject faces: z is forward, y is up and x is to the subject's left.
+	SubjectFacing = "subject_facing",
+	/// Relative to the direction from the subject to the Pokémon on the other side: z is towards it, y is up and x is to the left.
+	OpposingSubject = "opposing_subject",
+}
+
+/// Shakes the camera, fading out over the duration. Players can turn this off in their settings.
+dispatch pixelmon:battle_animation_action_type[pixelmon:camera_shake] to struct AnimationCameraShakeAction {
+	/// How strong the shake is. 1 is a heavy impact.
+	intensity: float,
+	duration_ticks: int,
+}
+
+/// Hides the built in evolution effects while it runs, so that this animation can replace them.
+dispatch pixelmon:battle_animation_action_type[pixelmon:evolution_cinematic] to struct AnimationEvolutionCinematicAction {
+	/// The Pokémon that is evolving. Defaults to `user`.
+	subject?: AnimationSubject,
+	duration_ticks: int,
+}
+
+/// Shows a model at a Pokémon or trainer.
+dispatch pixelmon:battle_animation_action_type[pixelmon:model] to struct AnimationModelAction {
+	/// The Pokémon or trainer that the model belongs to. Nothing is shown for `battle`.
+	subject: AnimationSubject,
+	model: AnimationModelLocator,
+	/// The name of the model's animation to play, such as `idle`.
+	animation: string,
+	/// When the model disappears.
+	lifetime: AnimationLifetime,
+	/// Where the model is and how it moves.
+	transform: AnimationTransform,
+	/// Draws the model at full brightness, whatever the light around it. Defaults to false.
+	fullbright?: boolean,
+	/// A glow effect to draw the model with.
+	shader?: AnimationShader,
+	/// Sizes the model as a multiple of the subject's height or width, whichever is larger. Ignored when `scale` is set.
+	subject_height_scale?: float,
+	/// Changes the size of the model over time. The value multiplies the model's normal size.
+	scale_curve?: AnimationCurve,
+	/// Changes how visible the glow is over time, from 0 to 1. Only works with the `pixelmon:mega` shader.
+	fade?: AnimationCurve,
+	/// A fixed size for the model, whatever the size of the subject.
+	scale?: float,
+}
+
+/// A value that changes over time.
+struct AnimationCurve {
+	/// The value at the start.
+	from: float,
+	/// The value at the end.
+	to: float,
+	/// How many ticks the change takes.
+	ticks: int,
+	/// Defaults to `LINEAR`.
+	easing?: AnimationEasing,
+	/// How far the value also swings up and down. Defaults to 0, which is no pulse.
+	pulse?: float,
+	/// How many ticks each full pulse takes. Defaults to 8.
+	pulse_ticks?: int,
+}
+
+/// Plays an animation of a Pokémon's own model.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_animation] to struct AnimationPokemonAnimationAction {
+	subject: AnimationSubject,
+	/// The name of the animation, such as `idle`.
+	animation: string,
+	/// How many ticks to play it for before going back to the previous animation.
+	duration_ticks: int,
+	/// Has no effect at the moment, but has to be set.
+	loop: boolean,
+}
+
+/// Shows or hides a Pokémon, and puts it back as it was at the end.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_visibility] to struct AnimationPokemonVisibilityAction {
+	subject: AnimationSubject,
+	visible: boolean,
+	duration_ticks: int,
+}
+
+/// Turns the Terastallized look of a Pokémon on or off for a while.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_tera_effect] to struct AnimationPokemonTeraEffectAction {
+	subject: AnimationSubject,
+	/// Whether the Pokémon looks Terastallized while this runs.
+	active: boolean,
+	/// Whether the Pokémon looks Terastallized once this ends. Defaults to how it looked before.
+	restore_active?: boolean,
+	duration_ticks: int,
+}
+
+/// Shows the form change that the battle is holding back for this Pokémon, such as a Mega Evolution.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_form_change] to struct AnimationPokemonFormChangeAction {
+	subject: AnimationSubject,
+}
+
+/// Applies the evolution that is waiting for this Pokémon.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_evolve] to struct AnimationPokemonEvolveAction {
+	/// Defaults to `user`.
+	subject?: AnimationSubject,
+}
+
+/// Covers a Pokémon in a coloured glow.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_glow] to struct AnimationPokemonGlowAction {
+	subject: AnimationSubject,
+	/// The red, green and blue of the glow, each from 0 to 1.
+	color: [float] @ 3,
+	/// The strength of the glow, from 0 to 1. Defaults to 0.5.
+	alpha?: float,
+	/// How much of the glow covers the whole model instead of only its edges. Defaults to 0.
+	fresnel_bias?: float,
+	/// How strong the glow is around the edges. Defaults to 1.
+	fresnel_scale?: float,
+	/// How tightly the glow hugs the edges. Higher is thinner. Defaults to 3.
+	fresnel_power?: float,
+	duration_ticks: int,
+}
+
+/// Grows or shrinks a Pokémon. It keeps the new size afterwards.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_scale] to struct AnimationPokemonScaleAction {
+	subject: AnimationSubject,
+	/// The scale to start from. Defaults to the Pokémon's current scale.
+	from?: float,
+	/// The scale to end at, where 1 is normal size. Ignored when `target_height` is set. Defaults to 1.
+	scale?: float,
+	/// The height to end at, in blocks. The scale is worked out from the Pokémon's own height.
+	target_height?: float,
+	/// The smallest scale that `target_height` can result in. Defaults to 1.
+	min_scale?: float,
+	/// The largest scale that `target_height` can result in. Defaults to 8.
+	max_scale?: float,
+	/// Defaults to `LINEAR`.
+	easing?: AnimationEasing,
+	duration_ticks: int,
+}
+
+/// Turns the Dynamax look of a Pokémon on or off.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_dynamax] to struct AnimationPokemonDynamaxAction {
+	subject: AnimationSubject,
+	/// Defaults to true.
+	dynamaxed?: boolean,
+}
+
+/// Plays a Pokémon's cry.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_cry] to struct AnimationPokemonCryAction {
+	subject: AnimationSubject,
+	/// Defaults to 1.
+	volume?: float,
+	/// Defaults to 1.
+	pitch?: float,
+}
+
+/// Moves a Pokémon up or down and holds it in the air.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_hover] to struct AnimationPokemonHoverAction {
+	subject: AnimationSubject,
+	/// How far to move from where the Pokémon is when this starts, in blocks. Negative values move it down.
+	height: float,
+	/// Makes `height` a multiple of the Pokémon's own height instead of blocks. Defaults to false.
+	scale_with_subject?: boolean,
+	/// Defaults to `LINEAR`.
+	easing?: AnimationEasing,
+	/// How many ticks the move takes. The Pokémon falls again once this ends.
+	duration_ticks: int,
+}
+
+/// Spins a Pokémon on the spot.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_spin] to struct AnimationPokemonSpinAction {
+	/// Defaults to `user`.
+	subject?: AnimationSubject,
+	/// The speed at the start, in degrees per second.
+	speed_start: float,
+	/// The speed at the end, in degrees per second.
+	speed_end: float,
+	duration_ticks: int,
+}
+
+/// Shows or hides parts of the battle screen, and puts them back as they were at the end.
+dispatch pixelmon:battle_animation_action_type[pixelmon:ui_visibility] to struct AnimationUiVisibilityAction {
+	/// The parts to show or hide. An empty list means all of them.
+	elements: [AnimationUiElement],
+	visible: boolean,
+	duration_ticks: int,
+}
+
+enum(string) AnimationUiElement {
+	/// The whole battle screen.
+	All = "all",
+	/// The panels with each Pokémon's name and health.
+	Pokemon = "pokemon",
+	/// The menus and battle messages.
+	Controls = "controls",
+	/// The same as `controls`.
+	Text = "text",
+	/// The same as `controls`.
+	Messages = "messages",
+	/// The same as `controls`.
+	BattleText = "battle_text",
+	/// Information about the whole battle.
+	Global = "global",
+	/// The buttons at the top of the screen.
+	Spectate = "spectate",
+	Chat = "chat",
+}
+
+/// Spawns one burst of particles.
+dispatch pixelmon:battle_animation_action_type[pixelmon:particle] to struct AnimationParticleAction {
+	particle: Particle,
+	/// The Pokémon or trainer to spawn the particles at. `battle` uses the battle scene's `player_pos` marker.
+	subject: AnimationSubject,
+	/// Moves the burst away from the anchor, in blocks along the world's x, y and z axes.
+	offset: [double] @ 3,
+	/// Raises the burst by this fraction of the subject's height. Ignored when `anchor` is `head`.
+	height_factor?: float,
+	/// How many particles to spawn. At least 1 is always spawned.
+	count: int,
+	/// How far the particles are randomly scattered along each axis, in blocks.
+	spread: [double] @ 3,
+	/// How much random speed each particle gets, in blocks per tick.
+	speed: double,
+	/// The velocity that every particle gets on top of its random speed, in blocks per tick. Defaults to none.
+	velocity?: [double] @ 3,
+	/// Places the particles evenly around a ring with this radius, in blocks.
+	ring_radius?: double,
+	/// Which part of the ring is used and how it is tilted. Only used with `ring_radius`. Defaults to a full, level ring.
+	ring_sweep?: AnimationRingSweep,
+	/// How fast the particles move around the ring, in blocks per tick. Only used with `ring_radius`. Defaults to 0.
+	tangential_speed?: double,
+	/// Places the particles randomly over the surface of a sphere with this radius, in blocks.
+	sphere_radius?: double,
+	/// How fast the particles move away from the middle of the sphere, in blocks per tick. Negative values pull them in. Only used with `sphere_radius`. Defaults to 0.
+	radial_speed?: double,
+	/// Makes the spread, velocity, radii and ring and sphere speeds multiples of the subject's width as it is drawn. `height_factor` then uses the drawn height, and the `centre` anchor measures from the feet. Defaults to false.
+	scale_with_subject?: boolean,
+	/// The part of the subject that the position is measured from. Defaults to `centre`.
+	anchor?: AnimationParticleAnchor,
+	/// How long this action lasts, in ticks. The particles all spawn at the start.
+	duration_ticks: int,
+	/// Makes only the radii and the ring and sphere speeds multiples of the subject's height or width, whichever is larger. Ignored when `scale_with_subject` is true. Defaults to false.
+	subject_scaled?: boolean,
+}
+
+struct AnimationRingSweep {
+	/// Where the arc starts, in degrees. Defaults to 0.
+	angle?: double,
+	/// How far around the ring the arc runs, in degrees. Defaults to 360.
+	arc?: double,
+	/// How far the ring is tipped from level, in degrees. Defaults to 0.
+	tilt?: double,
+}
+
+enum(string) AnimationParticleAnchor {
+	Centre = "centre",
+	Feet = "feet",
+	/// Follows the head of the Pokémon's model.
+	Head = "head",
+}
+
+dispatch pixelmon:battle_animation_action_type[pixelmon:sound] to struct AnimationSoundAction {
+	sound: SoundEventRef,
+	/// The volume slider that controls this sound.
+	source: AnimationSoundSource,
+	/// The Pokémon or trainer that the sound comes from. `battle` uses the battle scene's `player_pos` marker.
+	subject: AnimationSubject,
+	/// Moves the sound away from the subject, in blocks along the world's x, y and z axes.
+	offset: [double] @ 3,
+	volume: float,
+	pitch: float,
+	/// How long this action lasts, in ticks. It does not cut the sound short.
+	duration_ticks: int,
+}
+
+enum(string) AnimationSoundSource {
+	Master = "master",
+	Music = "music",
+	Record = "record",
+	Weather = "weather",
+	Block = "block",
+	Hostile = "hostile",
+	Neutral = "neutral",
+	Player = "player",
+	Ambient = "ambient",
+	Voice = "voice",
+}
+
+/// Moves a Pokémon's health bar to its current health.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_ui_current_health] to struct AnimationPokemonUiCurrentHealthAction {
+	subject: AnimationSubject,
+	/// How many ticks the health bar takes to move.
+	duration_ticks: int,
+	/// How many ticks to wait once the health bar has stopped.
+	hold_ticks: int,
+}
+
+/// Moves a Pokémon's health bar to a set amount of health.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_ui_health] to struct AnimationPokemonUiHealthAction {
+	subject: AnimationSubject,
+	/// The health to move the bar to, in hit points. It is kept between 0 and the Pokémon's maximum health.
+	target_health: float,
+	/// How many ticks the health bar takes to move.
+	duration_ticks: int,
+	/// How many ticks to wait once the health bar has stopped.
+	hold_ticks: int,
+}
+
+/// Empties a Pokémon's health bar.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_ui_faint] to struct AnimationPokemonUiFaintAction {
+	subject: AnimationSubject,
+	/// How many ticks the health bar takes to empty.
+	duration_ticks: int,
+	/// How many ticks to wait once the health bar is empty.
+	hold_ticks: int,
+}
+
+/// Slides a Pokémon's panel onto the battle screen.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_ui_switch_in] to struct AnimationPokemonUiSwitchInAction {
+	/// The Pokémon that is being sent out.
+	subject: AnimationSubject,
+	/// How far the panel slides, in pixels.
+	distance: int,
+	/// How long this action lasts, in ticks. The slide itself takes 60 ticks at most.
+	duration_ticks: int,
+	/// The health shown as the panel appears. This is replaced with the Pokémon's own health, so it can be left out.
+	entry_health?: float,
+}
+
+/// Slides a Pokémon's panel off the battle screen.
+dispatch pixelmon:battle_animation_action_type[pixelmon:pokemon_ui_switch_out] to struct AnimationPokemonUiSwitchOutAction {
+	/// The Pokémon that is leaving.
+	subject: AnimationSubject,
+	/// How far the panel slides, in pixels.
+	distance: int,
+	duration_ticks: int,
+	/// Whether the panel is removed from the screen at the end.
+	remove_on_finish: boolean,
+}
+
+/// Closes the battle screen.
+dispatch pixelmon:battle_animation_action_type[pixelmon:battle_exit] to struct AnimationBattleExitAction {
+	/// Closes whatever screen is open right away and gives the player their own view back. Defaults to false.
+	force?: boolean,
+}
+
+enum(string) AnimationLifetimeType {
+	Duration = "pixelmon:duration",
+	EffectRemoved = "pixelmon:effect_removed",
+	AnyOf = "pixelmon:any_of",
+}
+
+struct AnimationLifetime {
+	type: #[id] AnimationLifetimeType,
+	...pixelmon:animation_lifetime_type[[type]],
+}
+
+dispatch pixelmon:animation_lifetime_type[pixelmon:duration] to struct AnimationDurationLifetime {
+	/// How many ticks it lasts.
+	duration: int,
+}
+
+/// Meant to last until a status is gone. The status cannot be chosen at the moment, so this always ends right away.
+dispatch pixelmon:animation_lifetime_type[pixelmon:effect_removed] to struct AnimationEffectRemovedLifetime {
+	/// The Pokémon whose status is checked.
+	target: AnimationTarget,
+}
+
+dispatch pixelmon:animation_lifetime_type[pixelmon:any_of] to struct AnimationAnyOfLifetime {
+	/// Ends as soon as one of these has ended.
+	lifetime: [AnimationLifetime],
+}
+
+enum(string) AnimationTransformType {
+	Anchor = "pixelmon:anchor",
+	Attached = "pixelmon:attached",
+	MoveBetween = "pixelmon:move_between",
+	Orbit = "pixelmon:orbit",
+	Between = "pixelmon:between",
+}
+
+struct AnimationTransform {
+	type: #[id] AnimationTransformType,
+	...pixelmon:animation_transform_type[[type]],
+}
+
+/// A Pokémon, or a position measured from one.
+type AnimationTargetPosition = (
+	AnimationTarget |
+	struct AnimationOffsetTargetPosition {
+		target: AnimationTarget,
+		/// Moves the position away from the feet, in blocks along the world's x, y and z axes.
+		offset: [float] @ 3,
+		/// Raises the position by this fraction of the height of the Pokémon or trainer.
+		height_factor?: float,
+		/// Uses the Pokémon's trainer instead of the Pokémon. Defaults to false.
+		owner?: boolean,
+	}
+)
+
+/// Keeps the model at a Pokémon.
+dispatch pixelmon:animation_transform_type[pixelmon:anchor] to struct AnimationAnchorTransform {
+	target: AnimationTargetPosition,
+}
+
+/// Keeps the model at a Pokémon. Works the same as `pixelmon:anchor`.
+dispatch pixelmon:animation_transform_type[pixelmon:attached] to struct AnimationAttachedTransform {
+	target: AnimationTargetPosition,
+}
+
+/// Moves the model from one position to another.
+dispatch pixelmon:animation_transform_type[pixelmon:move_between] to struct AnimationMoveBetweenTransform {
+	start: AnimationTargetPosition,
+	end: AnimationTargetPosition,
+	/// How many ticks the move takes.
+	duration: int,
+	easing: AnimationEasing,
+	/// Turns the model to face the same way as this Pokémon.
+	rotation_target?: AnimationTarget,
+	/// An extra turn around the x, y and z axes, in degrees. Only used with `rotation_target` or `spin`. Defaults to [0, 0, 0].
+	rotation_offset?: [float] @ 3,
+	/// How far the model turns around the x, y and z axes each tick, in degrees. Defaults to [0, 0, 0].
+	spin?: [float] @ 3,
+}
+
+/// Moves the model in a circle.
+dispatch pixelmon:animation_transform_type[pixelmon:orbit] to struct AnimationOrbitTransform {
+	/// The middle of the circle.
+	center: AnimationTargetPosition,
+	/// The radius of the circle, in blocks.
+	radius: float,
+	/// How far above the middle the model circles, in blocks. Defaults to 0.
+	height?: float,
+	/// How fast the model circles, in degrees per tick. Negative values go the other way.
+	degrees_per_tick: float,
+	/// Where on the circle the model starts, in degrees. Defaults to 0.
+	start_degrees?: float,
+}
+
+/// Stretches the model between two positions, such as for a beam.
+dispatch pixelmon:animation_transform_type[pixelmon:between] to struct AnimationBetweenTransform {
+	start: AnimationTargetPosition,
+	end: AnimationTargetPosition,
+	/// How the length of the model is chosen. Defaults to `STRETCH`.
+	mode?: AnimationBetweenMode,
+	/// The length of the model at its normal size, in blocks. Defaults to 1.
+	base_length?: float,
+	/// How many ticks the model takes to reach its full length. Defaults to 0, which is right away.
+	grow_duration?: int,
+	/// How the model grows over `grow_duration`. Defaults to `LINEAR`.
+	easing?: AnimationEasing,
+}
+
+enum(string) AnimationBetweenMode {
+	/// Grows until it covers the whole distance.
+	Stretch = "STRETCH",
+	/// Grows until it is `base_length` long, or covers the whole distance if that is shorter.
+	FixedLength = "FIXED_LENGTH",
+	/// Covers the whole distance from the start, without growing.
+	Full = "FULL",
+}
+
+enum(string) AnimationShaderType {
+	Tera = "pixelmon:tera",
+	Mega = "pixelmon:mega",
+}
+
+struct AnimationShader {
+	type: #[id] AnimationShaderType,
+	...pixelmon:shader_preset_type[[type]],
+}
+
+/// A glow in the colour of the subject's Tera Type.
+dispatch pixelmon:shader_preset_type[pixelmon:tera] to struct AnimationTeraShader {
+	/// How much of the glow covers the whole model instead of only its edges.
+	fresnel_bias: float,
+	/// How strong the glow is around the edges.
+	fresnel_scale: float,
+	/// How tightly the glow hugs the edges. Higher is thinner.
+	fresnel_power: float,
+	/// The strength of the glow, from 0 to 1.
+	fresnel_alpha: float,
+}
+
+/// A glow in a colour of your choice.
+dispatch pixelmon:shader_preset_type[pixelmon:mega] to struct AnimationMegaShader {
+	/// The red, green and blue of the glow, each from 0 to 1.
+	color: [float] @ 3,
+	/// The strength of the glow, from 0 to 1. Defaults to 0.85.
+	alpha?: float,
+	/// How much of the glow covers the whole model instead of only its edges. Defaults to 0.
+	fresnel_bias?: float,
+	/// How strong the glow is around the edges. Defaults to 1.
+	fresnel_scale?: float,
+	/// How tightly the glow hugs the edges. Higher is thinner. Defaults to 3.
+	fresnel_power?: float,
+	/// Draws the glow over what is behind it instead of adding its light to it. Defaults to false.
+	solid?: boolean,
+	/// Keeps the model's own texture under the glow. Defaults to false.
+	textured?: boolean,
+}
+
+struct AnimationModelLocator {
+	/// The model files to draw. A plain list is used for the smooth model setting.
+	models: (
+		[AnimationModelData] |
+		struct AnimationModelsByRenderType {
+			/// Drawn for players who use the smooth model setting.
+			smooth?: [AnimationModelData],
+			/// Drawn for players who use the blocky model setting.
+			blocky?: [AnimationModelData],
+		}
+	),
+	/// Has no effect in battle animations, but has to be set. Use `pixelmon:always`.
+	model_predicate: AnimationModelPredicate,
+}
+
+enum(string) AnimationModelRenderer {
+	Smd = "pixelmon:smd",
+	Assimp = "pixelmon:assimp",
+}
+
+struct AnimationModelData {
+	/// What draws the model: `pixelmon:smd` for SMD and BMD files, or `pixelmon:assimp` for other formats. Defaults to `pixelmon:smd`.
+	model_type?: #[id] AnimationModelRenderer,
+	/// The model file.
+	model: ResourceWithFallback,
+	/// Defaults to no texture.
+	texture?: TextureProvider,
+	/// A texture for the parts that glow. Defaults to none.
+	emissive?: TextureProvider,
+	/// A texture that adds surface detail to the lighting. Defaults to none.
+	normal_map?: TextureProvider,
+	/// The size of the model: one number, or one for each axis. Defaults to 1.
+	scale?: (
+		float |
+		[float] @ 3
+	),
+	/// Turns the model around the x, y and z axes, in radians. Defaults to a quarter turn around x, which is [-1.5708, 0, 0].
+	rotate_angle?: [float] @ 3,
+	/// Defaults to 0.3.
+	movement_threshold?: float,
+	/// Defaults to 1.
+	animation_increment?: float,
+	/// Moves the model along the x, y and z axes. Defaults to [0, 0, 0].
+	offsets?: [float] @ 3,
+	/// The animation files of the model.
+	animations?: [AnimationModelAnimation],
+	/// Other models that are attached to this one.
+	attachments?: [AnimationModelAttachment],
+	/// How the surface reflects light: one entry, or a list with an entry for each part of the model.
+	material?: (
+		AnimationSurfaceMaterial |
+		[AnimationSurfaceMaterial]
+	),
+}
+
+struct AnimationModelAnimation {
+	/// The name of the animation, such as `idle`.
+	type: string,
+	/// The animation file.
+	animation: ResourceWithFallback,
+}
+
+struct AnimationModelAttachment {
+	/// The name of the point on the main model to attach to.
+	attachment_point: string,
+	model: AnimationModelData,
+}
+
+struct AnimationSurfaceMaterial {
+	/// A texture with occlusion in red, roughness in green and metallic in blue. Defaults to none.
+	map?: TextureProvider,
+	/// 0 for a surface that is not metal, 1 for bare metal. Defaults to 1 when `map` is set, otherwise 0.
+	metallic?: float @ 0..1,
+	/// 0 for a mirror finish, 1 for a fully matt one. Defaults to 1.
+	roughness?: float @ 0..1,
+	/// The names of the model materials that this applies to. Defaults to all of them.
+	materials?: [string],
+	/// A colour that shifts with the viewing angle, like a beetle shell or a pearl.
+	iridescence?: struct AnimationIridescence {
+		/// Defaults to 1.
+		strength?: float @ 0..1,
+		/// Where on the colour wheel the colour starts, from 0 to 1. Defaults to 0.
+		hue_offset?: float,
+		/// How far around the colour wheel the colour shifts. Defaults to 0.5.
+		hue_range?: float,
+	},
+	/// A glossy layer over the surface.
+	clearcoat?: struct AnimationClearcoat {
+		/// Defaults to 1.
+		strength?: float @ 0..1,
+		/// Defaults to 0.05.
+		roughness?: float @ 0..1,
+	},
+	/// Soft, bright edges, like velvet.
+	sheen?: struct AnimationSheen {
+		/// Defaults to 1.
+		strength?: float @ 0..1,
+		/// Defaults to white.
+		color?: Color,
+	},
+	/// Light passing through the surface, like jelly or leaves.
+	translucency?: struct AnimationTranslucency {
+		/// Defaults to 1.
+		strength?: float @ 0..1,
+		/// Defaults to white.
+		color?: Color,
+	},
+	/// See-through in the middle and reflective at the edges, like glass or ice.
+	crystal?: struct AnimationCrystal {
+		/// How solid the surface is when looked at straight on. Defaults to 0.3.
+		opacity?: float @ 0..1,
+	},
+	/// How glossy and dark the surface becomes in rain or water. Defaults to 0.
+	wetness?: float @ 0..1,
+	/// How fast the texture scrolls in each direction, in texture widths per second. Defaults to [0, 0].
+	scroll?: [float] @ 2,
+}
+
+enum(string) AnimationModelPredicateType {
+	Always = "pixelmon:always",
+	Flying = "pixelmon:flying",
+	Riding = "pixelmon:riding",
+	Battle = "pixelmon:battle",
+	Walk = "pixelmon:walk",
+	Swimming = "pixelmon:swimming",
+}
+
+struct AnimationModelPredicate {
+	type: #[id] AnimationModelPredicateType,
+	...pixelmon:animation_model_predicate_type[[type]],
+}
+
+dispatch pixelmon:animation_model_predicate_type[pixelmon:always,pixelmon:battle,pixelmon:walk,pixelmon:swimming] to struct {}
+
+dispatch pixelmon:animation_model_predicate_type[pixelmon:flying] to struct AnimationFlyingModelPredicate {
+	/// How many ticks the entity has to be off the ground. Defaults to 10.
+	flying_delay_limit?: int,
+}
+
+dispatch pixelmon:animation_model_predicate_type[pixelmon:riding] to struct AnimationRidingModelPredicate {
+	/// Whether the entity also has to be flying or swimming.
+	flying_or_swimming: boolean,
+	/// Has no effect at the moment. Defaults to 0.
+	flying_delay_limit?: int,
+}
+
+/// A built in move particle effect: its name on its own, or with settings.
+type AnimationEffect = (
+	AnimationEffectId |
+	struct AnimationConfiguredEffect {
+		id: AnimationEffectId,
+		...pixelmon:animation_effect_id[[id]],
+	}
+)
+
+/// Upper and lower case names mean the same.
+enum(string) AnimationEffectId {
+	Ball = "ball",
+	Beam = "beam",
+	Buff = "buff",
+	Tube = "tube",
+	Explosion = "explosion",
+	Lightning = "lightning",
+	Radial = "radial",
+	Rain = "rain",
+	StatChange = "stat_change",
+	BallUpper = "BALL",
+	BeamUpper = "BEAM",
+	BuffUpper = "BUFF",
+	TubeUpper = "TUBE",
+	ExplosionUpper = "EXPLOSION",
+	LightningUpper = "LIGHTNING",
+	RadialUpper = "RADIAL",
+	RainUpper = "RAIN",
+	StatChangeUpper = "STAT_CHANGE",
+}
+
+struct AnimationEffectParticles {
+	/// Roughly how many particles there are. The default depends on the effect, and is often the power of the move. 0 also uses the default.
+	power?: int,
+	/// How fast the particles move, in blocks per tick. The default depends on the effect.
+	speed?: float,
+	/// The red, green and blue of the particles. Defaults to the colour of the move's type.
+	rgb?: [int @ 0..255] @ 3,
+	/// Defaults to `LEAF`, `FLAME` or `WATER` for moves of those types, otherwise `NORMAL`.
+	texture?: AnimationEffectTexture,
+	/// How many ticks each particle stays after it reaches its end point, shrinking as it goes. Defaults to 0.
+	lifetimeTicks?: int @ -1..255,
+	/// The size of the particles. Defaults to a size based on `power`.
+	scale?: float,
+}
+
+enum(string) AnimationEffectTexture {
+	Normal = "NORMAL",
+	Leaf = "LEAF",
+	Petal = "PETAL",
+	HeartPurple = "HEART_PURPLE",
+	HeartRed = "HEART_RED",
+	Flame = "FLAME",
+	Bubble = "BUBBLE",
+	Water = "WATER",
+	Spiral = "SPIRAL",
+	Dust = "DUST",
+	Solid = "SOLID",
+	UpArrow = "UP_ARROW",
+	DownArrow = "DOWN_ARROW",
+	GoldNugget = "GOLD_NUGGET",
+	BlueMagic = "BLUE_MAGIC",
+	Orb = "ORB",
+	Feather = "FEATHER",
+}
+
+/// A ball of particles that flies to the target and bursts.
+dispatch pixelmon:animation_effect_id[ball,BALL] to struct AnimationBallEffect {
+	...AnimationEffectParticles,
+}
+
+/// A stream of particles from the user to the target.
+dispatch pixelmon:animation_effect_id[beam,BEAM] to struct AnimationBeamEffect {
+	...AnimationEffectParticles,
+	/// How many waves of particles are sent, one each tick. Defaults to 15.
+	segments?: int @ 0..255,
+	/// How far the particles stray from a straight line, from 0 to 1. Defaults to 0.25, or 0.7 when `inverted` is true.
+	variation?: float,
+	/// Sends the beam from the target to the user. Defaults to false.
+	inverted?: boolean,
+}
+
+/// Particles that rise around a Pokémon.
+dispatch pixelmon:animation_effect_id[buff,BUFF] to struct AnimationBuffEffect {
+	...AnimationEffectParticles,
+	/// Whether the effect is around the target instead of the user. Defaults to true.
+	atTarget?: boolean,
+}
+
+/// A whirlwind of particles around the target.
+dispatch pixelmon:animation_effect_id[tube,TUBE] to struct AnimationTubeEffect {
+	...AnimationEffectParticles,
+	/// How many waves of particles are sent, one each tick. Defaults to 13.
+	segments?: int @ 0..127,
+	/// The height of the tube, in blocks. Defaults to 2.
+	height?: float,
+	/// The widest radius of the tube, in blocks. Defaults to 2.
+	radius?: float,
+	/// Makes the tube narrow at one end, like a tornado. Defaults to true.
+	conical?: boolean,
+	/// How slowly a conical tube widens. Higher is narrower. Defaults to 1.
+	narrowness?: float,
+	/// The radius of the narrow end of a conical tube, in blocks. Defaults to 0.75.
+	apexRadius?: float,
+}
+
+/// Particles that burst out in every direction.
+dispatch pixelmon:animation_effect_id[explosion,EXPLOSION] to struct AnimationExplosionEffect {
+	...AnimationEffectParticles,
+	/// Whether the explosion is at the target instead of the user. Defaults to false.
+	atTarget?: boolean,
+}
+
+dispatch pixelmon:animation_effect_id[lightning,LIGHTNING] to struct AnimationLightningEffect {
+	/// Defaults to true.
+	fork?: boolean,
+	/// Defaults to true.
+	targetsFromSelf?: boolean,
+}
+
+/// A flat ring of particles that spreads out from the user.
+dispatch pixelmon:animation_effect_id[radial,RADIAL] to struct AnimationRadialEffect {
+	...AnimationEffectParticles,
+	/// How many particles make up the ring. Defaults to 36.
+	totalPoints?: int @ 1..255,
+	/// How far the ring spreads, in whole blocks. Defaults to the square root of `power`.
+	radius?: int @ -1..255,
+}
+
+/// Particles that fall on the target from above.
+dispatch pixelmon:animation_effect_id[rain,RAIN] to struct AnimationRainEffect {
+	...AnimationEffectParticles,
+	/// How many ticks particles keep falling for. Defaults to a time based on the power of the move.
+	durationTicks?: int @ 0..127,
+	/// How far particles can drift sideways as they fall, in blocks. Defaults to 0.
+	maxHorizontalDisplacement?: float,
+	/// How far above the target's head the particles start, in blocks. Defaults to 2.
+	heightAboveTarget?: int @ -128..127,
+}
+
+/// Rings of arrows that rise or fall around the target.
+dispatch pixelmon:animation_effect_id[stat_change,STAT_CHANGE] to struct AnimationStatChangeEffect {
+	...AnimationEffectParticles,
+	/// The stat that changes, which sets the colour. Defaults to `ATTACK`.
+	stat?: AnimationEffectStat,
+	/// How many rings there are. Negative values make them fall. Defaults to 1.
+	stages?: int @ -128..127,
+}
+
+enum(string) AnimationEffectStat {
+	Attack = "ATTACK",
+	Defense = "DEFENSE",
+	SpecialAttack = "SPECIAL_ATTACK",
+	SpecialDefense = "SPECIAL_DEFENSE",
+	Speed = "SPEED",
+	Accuracy = "ACCURACY",
+	Evasion = "EVASION",
+	Hp = "HP",
+	None = "NONE",
+}
+
+enum(string) AnimationAttackType {
+	Delayed = "pixelmon:delayed",
+	Modelled = "pixelmon:modelled",
+	Movement = "pixelmon:movement",
+	Legacy = "pixelmon:legacy",
+}
+
+/// The `animations` of a move file use this. Battle animations use AnimationAction instead.
+struct AnimationAttackLogic {
+	type: #[id] AnimationAttackType,
+	...pixelmon:attack_animation_type[[type]],
+}
+
+/// Waits before running another animation.
+dispatch pixelmon:attack_animation_type[pixelmon:delayed] to struct AnimationDelayedAttack {
+	/// How long to wait, in ticks.
+	tick_delay: int,
+	animation: AnimationAttackLogic,
+}
+
+/// Shows a model.
+dispatch pixelmon:attack_animation_type[pixelmon:modelled] to struct AnimationModelledAttack {
+	model: AnimationModelLocator,
+	/// The name of the model's animation to play, such as `idle`.
+	animation: string,
+	/// When the model disappears.
+	lifetime: AnimationLifetime,
+	/// Where the model is and how it moves.
+	transform: AnimationTransform,
+}
+
+/// Pushes the user in a fixed direction.
+dispatch pixelmon:attack_animation_type[pixelmon:movement] to struct AnimationMovementAttack {
+	/// The velocity given to the user, in blocks per tick along the world's x, y and z axes.
+	motion: [float] @ 3,
+}
+
+/// Plays one of the older move animations.
+dispatch pixelmon:attack_animation_type[pixelmon:legacy] to struct AnimationLegacyAttack {
+	legacy_animation: AnimationLegacy,
+}
+
+type AnimationLegacy = (
+	AnimationLegacyId |
+	struct AnimationConfiguredLegacy {
+		id: AnimationLegacyId,
+		...pixelmon:animation_legacy_id[[id]],
+	}
+)
+
+enum(string) AnimationLegacyId {
+	LeapForward = "leapForward",
+	VerticalStomp = "verticalStomp",
+	Stationary = "stationary",
+	Run = "run",
+}
+
+dispatch pixelmon:animation_legacy_id[leapForward] to struct AnimationLegacyLeapForward {
+	/// The particle effect played as the user leaps. Defaults to none.
+	effect?: AnimationEffect,
+}
+
+dispatch pixelmon:animation_legacy_id[verticalStomp] to struct AnimationLegacyVerticalStomp {
+	/// The upward velocity of the jump, in blocks per tick. Defaults to 0, which bases it on the move's power.
+	jumpPower?: float,
+	/// The vertical velocity of the slam, in blocks per tick. This should be negative to go down. Defaults to 0, which bases it on the move's power.
+	landPower?: float,
+	/// The particle effect played when the user lands. Defaults to none.
+	landingEffect?: AnimationEffect,
+}
+
+dispatch pixelmon:animation_legacy_id[stationary] to struct AnimationLegacyStationary {
+	/// The shortest time the animation lasts, in ticks. Defaults to 0.
+	durationTicks?: int,
+	/// The particle effects to play, each under the tick it starts on.
+	effects?: struct {
+		[#[integer(min=0)] string]: AnimationEffect,
+	},
+	/// Whether the effects start at the user's feet instead of its middle. Defaults to false.
+	groundedStartPosition?: boolean,
+	/// Whether the effects end at the target's feet instead of its middle. Defaults to false.
+	groundedEndPosition?: boolean,
+}
+
+dispatch pixelmon:animation_legacy_id[run] to struct AnimationLegacyRun {
+	/// The particle effect played as the user sets off. Defaults to none.
+	effect?: AnimationEffect,
+	/// The speed at which the user stops accelerating, in blocks per tick. Defaults to 3.
+	maxUserVelocity?: double,
+	/// How fast the user sets off. It covers this many tenths of the distance to the target each tick. Defaults to 0.
+	initialVelocity?: double,
+	/// How quickly the user speeds up. Each tick adds this many hundredths of the distance to the target. Defaults to the move's power divided by 40.
+	acceleration?: double,
+	/// Whether the target is knocked back, further the more damage it takes. Defaults to true.
+	knockback?: boolean,
+	/// Whether both Pokémon are put back where they started. Defaults to true.
+	returnToStart?: boolean,
+}
+
+dispatch minecraft:resource[pixelmon:battle_scene] to struct BattleScene {
+	/// The structure that is drawn around the player during the battle. It needs a structure block in data mode with the text `player_pos`, which marks where the player stands.
+	structure: #[id="structure"] string,
+	/// Turns the structure, and the markers in it. Defaults to `none`.
+	structure_rotation?: SceneRotation,
+	/// Turns the direction that every marker in the structure faces, in degrees. Defaults to 0.
+	marker_yaw_offset?: float,
+	/// The light, time and weather of the scene.
+	render_settings?: SceneRenderSettings,
+}
+
+enum(string) SceneRotation {
+	None = "none",
+	Clockwise90 = "clockwise_90",
+	Clockwise180 = "clockwise_180",
+	Counterclockwise90 = "counterclockwise_90",
+}
+
+struct SceneRenderSettings {
+	/// The sky light level of the whole scene. Defaults to 15.
+	sky_light?: int @ 0..15,
+	/// The block light level of the whole scene. Defaults to 15.
+	block_light?: int @ 0..15,
+	/// How bright every side of a block is, where 1 is full brightness. Defaults to 0.9.
+	shade?: float,
+	/// Defaults to the time in the world.
+	time?: SceneTimeSettings,
+	/// Defaults to the weather in the world.
+	weather?: SceneWeatherSettings,
+}
+
+enum(string) SceneSettingMode {
+	/// Uses the value set here.
+	Fixed = "FIXED",
+	/// Follows the world that the player is in.
+	WorldMatching = "WORLD_MATCHING",
+}
+
+struct SceneTimeSettings {
+	mode: SceneSettingMode,
+	/// The time of day in ticks, where 6000 is noon and 18000 is midnight. Only used when `mode` is `FIXED`. Defaults to 6000.
+	time?: long,
+}
+
+struct SceneWeatherSettings {
+	mode: SceneSettingMode,
+	/// Only used when `mode` is `FIXED`. Defaults to `CLEAR`.
+	weather?: SceneWeather,
+}
+
+enum(string) SceneWeather {
+	Clear = "CLEAR",
+	Rain = "RAIN",
+	Thunder = "THUNDER",
+}
+
+dispatch minecraft:resource[pixelmon:camera_filter] to struct CameraFilter {
+	/// The name of the filter.
+	name: Text,
+	/// The full path of the post-processing shader file, such as `minecraft:shaders/post/invert.json`. It has to be in the game or in a resource pack.
+	post_process_shader: #[id] string,
+}
+
+// Raids, charms and world features
+
+type RaidSpawnSetHolderList = (#[id(registry="pixelmon:raid/spawn",tags="allowed")] string | [#[id="pixelmon:raid/spawn"] string])
+type RaidAllySetHolderList = (#[id(registry="pixelmon:raid/ally",tags="allowed")] string | [#[id="pixelmon:raid/ally"] string])
+
+dispatch minecraft:resource[pixelmon:raid_type] to struct RaidType {
+	/// How dens of this raid type look.
+	render_options: RaidRenderOptions,
+	/// Width and height of the den's hitbox, in blocks.
+	hitbox: [float] @ 2,
+	/// The raid spawn sets this raid type picks its boss from. Spawns are then filtered by the biome of the den.
+	eligible_spawns: RaidSpawnSetHolderList,
+	/// The raid ally sets used to fill the empty player slots, filtered by biome and star level.
+	eligible_allies: RaidAllySetHolderList,
+	/// Items that create a raid when used on an empty den of this type.
+	admin_items: ItemHolderList,
+	/// Decides when an empty den rolls for a new raid.
+	spawn_strategy: RaidSpawnStrategy,
+	/// Decides how the battle is set up when the raid begins.
+	battle_start_strategy: RaidBattleStartStrategy,
+	/// The rules of the raid battle, run in the order listed.
+	raid_strategies: [RaidStrategy],
+	/// How the server answers each request a player can make on the raid screen. A request that is not listed is rejected.
+	intent_handlers: struct RaidIntentHandlers {
+		[#[id] RaidIntentType]: #[id] RaidIntentHandler,
+	},
+}
+
+enum(string) RaidIntentType {
+	SelectedPokemon = "pixelmon:selected_pokemon",
+	StartSolo = "pixelmon:start_solo",
+	StartMultiplayer = "pixelmon:start_multiplayer",
+	Multiplayer = "pixelmon:multiplayer",
+	Quit = "pixelmon:quit",
+	Catch = "pixelmon:catch",
+}
+
+/// Each handler only accepts the request with the same name.
+enum(string) RaidIntentHandler {
+	SelectedPokemon = "pixelmon:selected_pokemon",
+	StartSolo = "pixelmon:start_solo",
+	StartMultiplayer = "pixelmon:start_multiplayer",
+	Multiplayer = "pixelmon:multiplayer",
+	Quit = "pixelmon:quit",
+	Catch = "pixelmon:catch",
+}
+
+struct RaidRenderOptions {
+	/// The model of the den.
+	den_model: DenModelLocator,
+	/// How the den model is drawn. Defaults to `pixelmon:standard`.
+	den_model_effect?: DenModelRenderEffect,
+	/// The beam of light above a den with an active raid. Defaults to `pixelmon:dynamax`.
+	den_beam?: DenBeamRenderEffect,
+	/// The particles around a den with an active raid. Defaults to `pixelmon:none`.
+	den_particles?: DenParticleRenderEffect,
+	/// Whether the den is drawn at full brightness while it has an active raid.
+	emissive_when_active: boolean,
+	/// Block light level the den gives off while it has an active raid. Defaults to 0, which gives no light.
+	active_light_level?: int @ 0..15,
+	/// Whether the den and the Tera beam take the color of the raid Pokémon's Tera Type.
+	tint_base: boolean,
+	/// Opacity of the den model, from 0 (invisible) to 1 (solid). The `pixelmon:tera_crystal` effect uses its own opacity while a raid is active.
+	base_transparency: float,
+}
+
+struct DenModelLocator {
+	/// The models of the den, either for each render type or as one list that is used for the smooth render type.
+	models: (
+		struct DenRenderTypeModels {
+			/// Models shown to players using the smooth render type, which is the default graphics setting.
+			smooth?: [DenModelData],
+			/// Models shown to players using the blocky render type. Without it, those players do not see the den model.
+			blocky?: [DenModelData],
+		} |
+		[DenModelData] |
+	),
+	/// Required, but dens always show their model. Use `pixelmon:always`.
+	model_predicate: DenModelPredicate,
+}
+
+enum(string) DenModelPredicateType {
+	Always = "pixelmon:always",
+	Flying = "pixelmon:flying",
+	Riding = "pixelmon:riding",
+	Battle = "pixelmon:battle",
+	Walk = "pixelmon:walk",
+	Swimming = "pixelmon:swimming",
+}
+
+struct DenModelPredicate {
+	type: #[id] DenModelPredicateType,
+	...pixelmon:den_model_predicate_type[[type]],
+}
+
+dispatch pixelmon:den_model_predicate_type[pixelmon:always] to struct {}
+
+dispatch pixelmon:den_model_predicate_type[pixelmon:flying] to struct {
+	/// Ticks off the ground before the model is used. Defaults to 10.
+	flying_delay_limit?: int,
+}
+
+dispatch pixelmon:den_model_predicate_type[pixelmon:riding] to struct {
+	/// Whether the rider must also be flying or swimming.
+	flying_or_swimming: boolean,
+	/// Defaults to 0.
+	flying_delay_limit?: int,
+}
+
+dispatch pixelmon:den_model_predicate_type[pixelmon:battle] to struct {}
+
+dispatch pixelmon:den_model_predicate_type[pixelmon:walk] to struct {}
+
+dispatch pixelmon:den_model_predicate_type[pixelmon:swimming] to struct {}
+
+enum(string) DenModelType {
+	Assimp = "pixelmon:assimp",
+	Smd = "pixelmon:smd",
+}
+
+struct DenModelData {
+	/// The renderer that loads the model. Defaults to `pixelmon:smd`.
+	model_type?: #[id] DenModelType,
+	/// Path of the model file, relative to the `textures` folder of a resource pack.
+	model: ResourceWithFallback,
+	/// Texture of the model. Defaults to none.
+	texture?: TextureProvider,
+	/// Texture of the parts that glow in the dark. Defaults to none.
+	emissive?: TextureProvider,
+	/// Normal map that adds surface detail to the lighting. Defaults to none.
+	normal_map?: TextureProvider,
+	/// Size of the model, as one number or as x, y and z. Defaults to 1.
+	scale?: (float | [float] @ 3),
+	/// Rotation around x, y and z, in radians. Defaults to -1.5708, 0, 0.
+	rotate_angle?: [float] @ 3,
+	/// Not used by raid dens. Defaults to 0.3.
+	movement_threshold?: float,
+	/// Not used by raid dens. Defaults to 1.
+	animation_increment?: float,
+	/// Moves the model along x, y and z. Defaults to 0, 0, 0.
+	offsets?: [float] @ 3,
+	/// Animation files for the model. Dens only play `idle`. Defaults to none.
+	animations?: [DenModelAnimation],
+	/// Extra models fixed to parts of this one. Defaults to none.
+	attachments?: [DenModelAttachment],
+	/// How shiny, metallic or see-through the surface is, as one entry or a list with an entry for each group of model materials. Defaults to none.
+	material?: (DenSurfaceMaterial | [DenSurfaceMaterial]),
+}
+
+struct DenModelAnimation {
+	/// Name of the animation, such as `idle`.
+	type: string,
+	/// Path of the animation file, relative to the `textures` folder of a resource pack.
+	animation: ResourceWithFallback,
+}
+
+struct DenModelAttachment {
+	/// Name of the part of the parent model to attach to.
+	attachment_point: string,
+	model: DenModelData,
+}
+
+struct DenSurfaceMaterial {
+	/// Texture with occlusion in red, roughness in green and metallic in blue. Defaults to none.
+	map?: TextureProvider,
+	/// 0 for a non-metal surface, 1 for bare metal. Defaults to 1 when there is a map, otherwise 0.
+	metallic?: float @ 0..1,
+	/// 0 for a mirror finish, 1 for a fully matte finish. Defaults to 1.
+	roughness?: float @ 0..1,
+	/// Names of the model materials this applies to. Defaults to all of them.
+	materials?: [string],
+	/// Color that shifts with the viewing angle, like a beetle shell or a pearl. Defaults to none.
+	iridescence?: struct DenSurfaceIridescence {
+		/// How strongly reflections are tinted. Defaults to 1.
+		strength?: float @ 0..1,
+		/// Where on the color wheel the effect starts, from 0 to 1. Defaults to 0.
+		hue_offset?: float,
+		/// How far around the color wheel the effect travels. Defaults to 0.5.
+		hue_range?: float,
+	},
+	/// A glossy lacquer layer over the surface. Defaults to none.
+	clearcoat?: struct DenSurfaceClearcoat {
+		/// Coverage of the lacquer layer. Defaults to 1.
+		strength?: float @ 0..1,
+		/// Roughness of the lacquer layer alone. Defaults to 0.05.
+		roughness?: float @ 0..1,
+	},
+	/// Soft, bright edges, like velvet. Defaults to none.
+	sheen?: struct DenSurfaceSheen {
+		/// Brightness of the edges. Defaults to 1.
+		strength?: float @ 0..1,
+		/// Color of the edges. Defaults to white.
+		color?: Color,
+	},
+	/// Light passing through the surface, like jelly or leaves. Defaults to none.
+	translucency?: struct DenSurfaceTranslucency {
+		/// How much light passes through. Defaults to 1.
+		strength?: float @ 0..1,
+		/// Tint of the light, multiplied with the texture. Defaults to white.
+		color?: Color,
+	},
+	/// See-through in the middle and reflective at the edges, like glass or ice. Defaults to none.
+	crystal?: struct DenSurfaceCrystal {
+		/// Opacity when looking straight through the surface. Defaults to 0.3.
+		opacity?: float @ 0..1,
+	},
+	/// How strongly the surface turns glossy and dark in rain or water. Defaults to 0.
+	wetness?: float @ 0..1,
+	/// Speed the texture scrolls at, horizontally and vertically, in texture lengths per second. Defaults to 0, 0.
+	scroll?: [float] @ 2,
+}
+
+enum(string) DenModelRenderEffectType {
+	Standard = "pixelmon:standard",
+	TeraCrystal = "pixelmon:tera_crystal",
+}
+
+struct DenModelRenderEffect {
+	type: #[id] DenModelRenderEffectType,
+	...pixelmon:den_model_render_effect_type[[type]],
+}
+
+dispatch pixelmon:den_model_render_effect_type[pixelmon:standard] to struct {}
+
+dispatch pixelmon:den_model_render_effect_type[pixelmon:tera_crystal] to struct {
+	/// Names of the model materials drawn as glowing crystal while a raid is active. Defaults to `gem`.
+	gem_materials?: [string],
+}
+
+enum(string) DenBeamRenderEffectType {
+	None = "pixelmon:none",
+	Dynamax = "pixelmon:dynamax",
+	Tera = "pixelmon:tera",
+}
+
+struct DenBeamRenderEffect {
+	type: #[id] DenBeamRenderEffectType,
+	...pixelmon:den_beam_render_effect_type[[type]],
+}
+
+dispatch pixelmon:den_beam_render_effect_type[pixelmon:none] to struct {}
+
+dispatch pixelmon:den_beam_render_effect_type[pixelmon:dynamax] to struct {}
+
+dispatch pixelmon:den_beam_render_effect_type[pixelmon:tera] to struct {}
+
+enum(string) DenParticleRenderEffectType {
+	None = "pixelmon:none",
+	TeraDust = "pixelmon:tera_dust",
+}
+
+struct DenParticleRenderEffect {
+	type: #[id] DenParticleRenderEffectType,
+	...pixelmon:den_particle_render_effect_type[[type]],
+}
+
+dispatch pixelmon:den_particle_render_effect_type[pixelmon:none] to struct {}
+
+dispatch pixelmon:den_particle_render_effect_type[pixelmon:tera_dust] to struct {}
+
+enum(string) RaidSpawnStrategyType {
+	OnceADay = "pixelmon:once_a_day",
+	/// Once a day, at the den respawn time set in the raids config.
+	ConfigOnceADay = "pixelmon:config_once_a_day",
+}
+
+struct RaidSpawnStrategy {
+	type: #[id] RaidSpawnStrategyType,
+	...pixelmon:raid_spawn_strategy_type[[type]],
+}
+
+dispatch pixelmon:raid_spawn_strategy_type[pixelmon:once_a_day] to struct {
+	/// Time of day the den rolls for a new raid, in ticks from 0 to 23999.
+	den_respawn_time: int,
+}
+
+dispatch pixelmon:raid_spawn_strategy_type[pixelmon:config_once_a_day] to struct {}
+
+enum(string) RaidBattleStartStrategyType {
+	/// Everyone fights the boss in one shared turn-based battle.
+	Dynamax = "pixelmon:dynamax",
+	/// Each player takes turns against the boss at their own pace. Dynamax is disabled.
+	Tera = "pixelmon:tera",
+}
+
+struct RaidBattleStartStrategy {
+	type: #[id] RaidBattleStartStrategyType,
+	...pixelmon:battle_start_strategy_type[[type]],
+}
+
+dispatch pixelmon:battle_start_strategy_type[pixelmon:dynamax] to struct {}
+
+dispatch pixelmon:battle_start_strategy_type[pixelmon:tera] to struct {}
+
+enum(string) RaidStrategyType {
+	/// Sets the boss's level from the strongest player and a boss tier.
+	DynamaxBossTier = "pixelmon:dynamax_boss_tier",
+	/// Dynamaxes the boss for the whole battle.
+	DynamaxGimmick = "pixelmon:dynamax_gimmick",
+	/// Gigantamaxes the boss for the whole battle.
+	GigantamaxGimmick = "pixelmon:gigantamax_gimmick",
+	/// Makes the boss use the raid battle AI.
+	DynamaxBattleAI = "pixelmon:dynamax_battle_ai",
+	/// Lets players with a fainted Pokémon cheer for a random effect.
+	DynamaxCheer = "pixelmon:dynamax_cheer",
+	/// Lets the boss attack several times a turn.
+	DynamaxAttack = "pixelmon:dynamax_attack",
+	/// Lets the boss clear stat changes and suppress abilities with a shockwave.
+	DynamaxShockwave = "pixelmon:dynamax_shockwave",
+	/// Gives bosses of 3 stars or more a barrier as they lose health.
+	DynamaxShield = "pixelmon:dynamax_shield",
+	/// Revives fainted Pokémon after two turns.
+	DynamaxRevive = "pixelmon:dynamax_revive",
+	/// Ends the raid after too many knockouts or turns.
+	DynamaxProgress = "pixelmon:dynamax_progress",
+	/// Sets the boss's level, ability, IVs and Max Moves from the star level.
+	DynamaxPokemonModifier = "pixelmon:dynamax_pokemon_modifier",
+	/// The same as the Dynamax modifier, with G-Max Moves and the Gigantamax Factor.
+	GigantamaxPokemonModifier = "pixelmon:gigantamax_pokemon_modifier",
+	/// Sets the boss's level from the strongest player and a boss tier.
+	TeraBossTier = "pixelmon:tera_boss_tier",
+	/// Terastallizes the boss.
+	TeraGimmick = "pixelmon:tera_gimmick",
+	/// Makes the boss use the raid battle AI.
+	TeraBattleAI = "pixelmon:tera_battle_ai",
+	/// Lets players choose a cheer while they wait to revive.
+	TeraCheer = "pixelmon:tera_cheer",
+	/// Lets the boss attack once a turn.
+	TeraAttack = "pixelmon:tera_attack",
+	/// Gives the boss a shield when its health is low or enough time has passed.
+	TeraShield = "pixelmon:tera_shield",
+	/// Revives fainted Pokémon after a wait.
+	TeraRevive = "pixelmon:tera_revive",
+	/// Ends the raid when the time runs out.
+	TeraProgress = "pixelmon:tera_progress",
+	/// Counts each player's attacks towards their Tera charge.
+	TeraCharge = "pixelmon:tera_charge",
+	/// Runs scripted boss actions during the battle.
+	TeraBossAction = "pixelmon:tera_boss_action",
+	/// Gives the boss a random ability and a moveset for its level.
+	TeraPokemonModifier = "pixelmon:tera_pokemon_modifier",
+}
+
+struct RaidStrategy {
+	type: #[id] RaidStrategyType,
+	...pixelmon:raid_strategy_type[[type]],
+}
+
+struct RaidBossTierStrategy {
+	/// ID of the boss tier, such as `equal`. The boss's level is the highest player level times the tier's level multiplier, plus its extra levels.
+	boss_tier: string,
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:dynamax_boss_tier] to RaidBossTierStrategy
+
+dispatch pixelmon:raid_strategy_type[pixelmon:dynamax_gimmick] to struct {}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:gigantamax_gimmick] to struct {}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:dynamax_battle_ai] to struct {}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:dynamax_cheer] to struct {
+	/// Chance that a cheer has an effect, from 0 to 1.
+	cheer_success_chance: float,
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:dynamax_attack] to struct {
+	/// Number of attacks the boss uses each turn.
+	attacks_per_turn: int,
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:dynamax_shockwave] to struct {
+	/// Starting chance of a shockwave each turn, from 0 to 1. It rises each time no shockwave happens and doubles while the boss has a status condition.
+	shockwave_chance: float,
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:dynamax_shield] to struct {
+	/// Multiplies the damage attacks do while the barrier is up.
+	damage_multiplier: float,
+	/// Damage taken off each attack while the barrier is up, after the multiplier.
+	flat_damage_reduction: float,
+	/// Statuses that cannot be applied while the barrier is up.
+	blocked_statuses: [RaidStatusType],
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:dynamax_revive] to struct {}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:dynamax_progress] to struct {
+	/// Number of knockouts, across all players and allies, that ends the raid.
+	lives: int,
+	/// Number of turns before the raid ends. Use 0 for no limit.
+	turn_limit: int,
+	/// Percentage of health below which the boss is announced as desperate. Defaults to 50.
+	desperate_hp_threshold?: float,
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:dynamax_pokemon_modifier] to struct {}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:gigantamax_pokemon_modifier] to struct {}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_boss_tier] to RaidBossTierStrategy
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_gimmick] to struct {}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_battle_ai] to struct {}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_cheer] to struct {
+	/// Number of cheers each player can use in a raid. Defaults to 3.
+	max_cheers?: int,
+	/// Percentage of health the Heal Up cheer restores. Defaults to 100.
+	heal_percent?: float,
+	/// Stages the other two cheers raise stats by. Defaults to 1.
+	stat_boost_stages?: int,
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_attack] to struct {}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_shield] to struct {
+	/// Percentage of health at which the boss raises its shield.
+	shield_hp_threshold: float,
+	/// Seconds into the battle after which the boss raises its shield whatever its health.
+	shield_time_threshold_seconds: int,
+	/// Damage the shield takes before it breaks, counted after the multipliers below.
+	shield_health: float,
+	/// Number of segments shown on the shield bar.
+	shield_segments: int,
+	/// Multiplies the damage of Pokémon that are not Terastallized while the shield is up.
+	normal_damage_multiplier: float,
+	/// Multiplies the damage of Terastallized Pokémon while the shield is up.
+	terastallized_damage_multiplier: float,
+	/// Multiplies the damage of Terastallized Pokémon using a move of their Tera Type while the shield is up.
+	matching_tera_damage_multiplier: float,
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_revive] to struct {
+	/// Seconds a Pokémon stays fainted the first time. Defaults to 5.
+	base_revive_seconds?: int,
+	/// Seconds added for each time that player fainted before. Defaults to 5.
+	extra_seconds_per_faint?: int,
+	/// Longest wait in seconds. Defaults to 30.
+	max_revive_seconds?: int,
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_progress] to struct {
+	/// Seconds before the raid ends. Use 0 for no limit.
+	time_limit_seconds: int,
+	/// Seconds lost each time a player's Pokémon faints.
+	faint_time_penalty_seconds: int,
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_charge] to struct {
+	/// Number of attacks that fills a player's Tera charge. The charge is only counted for now and does not limit Terastallizing.
+	attacks_to_charge: int,
+	/// Charge each player starts the raid with.
+	starting_charge: int,
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_boss_action] to struct {
+	/// Actions run once each, in the order listed. An action waits until all actions before it have run.
+	actions: [RaidTeraBossAction],
+}
+
+dispatch pixelmon:raid_strategy_type[pixelmon:tera_pokemon_modifier] to struct {}
+
+enum(string) RaidTeraBossActionTrigger {
+	HealthAtOrBelow = "health_at_or_below",
+	TimeAtOrAfter = "time_at_or_after",
+	ShieldActive = "shield_active",
+}
+
+enum(string) RaidTeraBossActionEffect {
+	ResetBossNegativeStats = "reset_boss_negative_stats",
+	ResetPlayerStats = "reset_player_stats",
+	ClearBossStatus = "clear_boss_status",
+	NullifyPlayerAbilities = "nullify_player_abilities",
+	StealTeraCharge = "steal_tera_charge",
+	/// Raises the boss's Attack and Special Attack.
+	BoostBossOffense = "boost_boss_offense",
+	/// Raises the boss's Defense and Special Defense.
+	BoostBossDefense = "boost_boss_defense",
+}
+
+struct RaidTeraBossAction {
+	/// When the action runs.
+	trigger: RaidTeraBossActionTrigger,
+	/// What the boss does.
+	action: RaidTeraBossActionEffect,
+	/// Percentage of the boss's health for the `health_at_or_below` trigger. Defaults to 0.
+	hp_threshold?: float,
+	/// Seconds into the battle for the `time_at_or_after` trigger. Defaults to 0.
+	time_seconds?: int,
+	/// Charge taken by `steal_tera_charge`, or stages added by the boost actions. Defaults to 1.
+	amount?: int,
+}
+
+enum(string) RaidStatusType {
+	Burn = "Burn",
+	Confusion = "Confusion",
+	Cursed = "Cursed",
+	Infatuated = "Infatuated",
+	Flee = "Flee",
+	Flinch = "Flinch",
+	Flying = "Flying",
+	Freeze = "Freeze",
+	Leech = "Leech",
+	LightScreen = "LightScreen",
+	Mist = "Mist",
+	Paralysis = "Paralysis",
+	Poison = "Poison",
+	PoisonBadly = "PoisonBadly",
+	Protect = "Protect",
+	SafeGuard = "SafeGuard",
+	Sleep = "Sleep",
+	SmackedDown = "SmackedDown",
+	Substitute = "Substitute",
+	Sunny = "Sunny",
+	Wait = "Wait",
+	TrickRoom = "TrickRoom",
+	Perish = "Perish",
+	Yawn = "Yawn",
+	Disable = "Disable",
+	Immobilize = "Immobilize",
+	Recharge = "Recharge",
+	AquaRing = "AquaRing",
+	UnderGround = "UnderGround",
+	Transformed = "Transformed",
+	MeanLook = "MeanLook",
+	NoRetreat = "NoRetreat",
+	FutureSight = "FutureSight",
+	MagnetRise = "MagnetRise",
+	Spikes = "Spikes",
+	ToxicSpikes = "ToxicSpikes",
+	StealthRock = "StealthRock",
+	Steelsurge = "Steelsurge",
+	PartialTrap = "PartialTrap",
+	GMaxRepeatDamage = "GMaxRepeatDamage",
+	Reflect = "Reflect",
+	Submerged = "Submerged",
+	Raging = "Raging",
+	Telekinesis = "Telekinesis",
+	Tailwind = "Tailwind",
+	DestinyBond = "DestinyBond",
+	Taunt = "Taunt",
+	TempMoveset = "TempMoveset",
+	HealingWish = "HealingWish",
+	Roosting = "Roosting",
+	Wish = "Wish",
+	Encore = "Encore",
+	Focus = "Focus",
+	MagicCoat = "MagicCoat",
+	Ingrain = "Ingrain",
+	Stockpile = "Stockpile",
+	Snatch = "Snatch",
+	Minimize = "Minimize",
+	Gravity = "Gravity",
+	Hail = "Hail",
+	Rainy = "Rainy",
+	Sandstorm = "Sandstorm",
+	Torment = "Torment",
+	Foresight = "Foresight",
+	GastroAcid = "GastroAcid",
+	GuardSplit = "GuardSplit",
+	PowerSplit = "PowerSplit",
+	WonderRoom = "WonderRoom",
+	LockOn = "LockOn",
+	GlaiveRush = "GlaiveRush",
+	Endure = "Endure",
+	WideGuard = "WideGuard",
+	Charge = "Charge",
+	Nightmare = "Nightmare",
+	MeFirst = "MeFirst",
+	PowerTrick = "PowerTrick",
+	Autotomize = "Autotomize",
+	DefenseCurl = "DefenseCurl",
+	SkyDropping = "SkyDropping",
+	SkyDropped = "SkyDropped",
+	FollowMe = "FollowMe",
+	Imprison = "Imprison",
+	HealBlock = "HealBlock",
+	MudSport = "MudSport",
+	WaterSport = "WaterSport",
+	FirePledge = "FirePledge",
+	GrassPledge = "GrassPledge",
+	WaterPledge = "WaterPledge",
+	HelpingHand = "HelpingHand",
+	QuickGuard = "QuickGuard",
+	Embargo = "Embargo",
+	Grudge = "Grudge",
+	LuckyChant = "LuckyChant",
+	MagicRoom = "MagicRoom",
+	LunarDance = "LunarDance",
+	Vanish = "Vanish",
+	MultiTurn = "MultiTurn",
+	Bide = "Bide",
+	Uproar = "Uproar",
+	EchoedVoice = "EchoedVoice",
+	FuryCutter = "FuryCutter",
+	DarkAura = "DarkAura",
+	FairyAura = "FairyAura",
+	CraftyShield = "CraftyShield",
+	None = "None",
+	ElectricTerrain = "ElectricTerrain",
+	Electrify = "Electrify",
+	FairyLock = "FairyLock",
+	GrassyTerrain = "GrassyTerrain",
+	IonDeluge = "IonDeluge",
+	KingsShield = "KingsShield",
+	BanefulBunker = "BanefulBunker",
+	MatBlock = "MatBlock",
+	MistyTerrain = "MistyTerrain",
+	Powder = "Powder",
+	SpikyShield = "SpikyShield",
+	StickyWeb = "StickyWeb",
+	PsychicTerrain = "PsychicTerrain",
+	MysteriousAirCurrent = "MysteriousAirCurrent",
+	AuroraVeil = "AuroraVeil",
+	BeakBlast = "BeakBlast",
+	SpeedSwap = "SpeedSwap",
+	TarShot = "TarShot",
+	ShellTrap = "ShellTrap",
+	ThroatChop = "ThroatChop",
+	MaxGuard = "MaxGuard",
+	Obstruct = "Obstruct",
+	LaserFocus = "LaserFocus",
+	Frostbite = "Frostbite",
+	Drowsy = "Drowsy",
+	Splinters = "Splinters",
+	Obscured = "Obscured",
+	LunarBlessing = "LunarBlessing",
+	PowerShift = "PowerShift",
+	Fixated = "Fixated",
+	SpringtideStorm = "SpringtideStorm",
+	SaltCure = "SaltCure",
+	BerryEaten = "BerryEaten",
+	Commanded = "Commanded",
+	InMouth = "InMouth",
+	ParadoxBoost = "ParadoxBoost",
+	SilkTrap = "SilkTrap",
+	StoredBoosts = "StoredBoosts",
+	StoredBoostsTargeted = "StoredBoostsTargeted",
+	Overlord = "Overlord",
+	Snow = "Snow",
+	OfRuinTracker = "OfRuinTracker",
+	MoveOrderModifier = "MoveOrderModifier",
+	InPursuit = "InPursuit",
+	SyrupBomb = "SyrupBomb",
+	BurningBulwark = "BurningBulwark",
+	ZPowerHeal = "ZPowerHeal",
+	ChiStrike = "ChiStrike",
+	Pumped = "Pumped",
+}
+
+dispatch minecraft:resource[pixelmon:charm] to struct Charm {
+	/// Name shown on the charms screen.
+	name: Text,
+	/// What the charm does, shown on the charms screen.
+	description: Text,
+	/// Color of the charm's name in its tooltip on the charms screen.
+	color: Color,
+	/// Texture of the charm's icon, relative to the `textures` folder of a resource pack.
+	icon: ResourceWithFallback,
+}
+
+/// Red, green and blue from 0 to 255, with an optional fourth number for alpha, or any other color format.
+type PokeStopColor = (
+	[int @ 0..255] @ 3..4 |
+	Color |
+)
+
+dispatch minecraft:resource[pixelmon:pokestop_type] to struct PokeStopType {
+	/// Loot table rolled when a player spins the PokéStop.
+	loot_table: #[id="loot_table"] string,
+	/// How long a player waits before spinning the same PokéStop again.
+	cooldown?: PokeStopCooldown,
+	/// Whether each player can only spin the PokéStop once. Defaults to false.
+	one_time_use?: boolean,
+	/// Color of the PokéStop when it is ready to spin. Defaults to 89, 209, 255.
+	color?: PokeStopColor,
+	/// Color of the PokéStop while it is on cooldown for the player. Defaults to 120, 120, 140.
+	cooldown_color?: PokeStopColor,
+	/// Size of the PokéStop. Defaults to 3.
+	scale?: float @ 0.1..16,
+	/// Block models of the PokéStop, found in a resource pack at `models/pokestop/<name>_base`, `_disc_core` and `_ring`. Defaults to `pixelmon:pokestop`.
+	model?: string,
+	/// Extra rolls of the loot table on every spin. Defaults to 0.
+	bonus_rolls?: int @ 0..64,
+	/// Whether players can put lures on the PokéStop. Defaults to true.
+	lureable?: boolean,
+	/// Whether a player's first spin counts as discovering the PokéStop, which gives bonus rolls. Defaults to true.
+	discoverable?: boolean,
+	/// Models that replace the normal one between two dates each year. The first one that matches is used. Defaults to none.
+	skins?: [PokeStopSkin],
+}
+
+enum(string) PokeStopCooldownMode {
+	/// Counts a number of hours from the spin.
+	Rolling = "rolling",
+	/// Resets at midnight, server time.
+	Daily = "daily",
+}
+
+struct PokeStopCooldown {
+	/// Defaults to `rolling`.
+	mode?: PokeStopCooldownMode,
+	/// Hours of the rolling cooldown. Defaults to the loot time in the PokéStop config, which is 24 unless changed.
+	hours?: int @ 0..,
+}
+
+struct PokeStopSkin {
+	/// Block models to use, found in the same way as the model of the PokéStop.
+	model: string,
+	/// First day the skin shows, written as month and day, such as `02-07`.
+	start: string,
+	/// Last day the skin shows, written as month and day. It can be before the start to run over the new year.
+	end: string,
+}
+
+enum(string) RoadPartKind {
+	/// Pokémon Center structure templates.
+	PokeCenter = "pokecenter",
+	/// Poké Mart structure templates.
+	Mart = "mart",
+	/// Structure templates of camps at waypoints.
+	Camp = "camp",
+	/// NPC presets of wild trainers beside the road.
+	Trainer = "trainer",
+	/// NPC presets of trainers where the road cuts into a mountain. Without a match, `trainer` is used.
+	MountainTrainer = "mountain_trainer",
+	/// NPC presets of trainers near water. Without a match, `trainer` is used.
+	WaterTrainer = "water_trainer",
+}
+
+dispatch minecraft:resource[pixelmon:road_part] to struct RoadPart {
+	/// What the entries are and where they are placed.
+	kind: RoadPartKind,
+	/// Biomes the part is used in. Defaults to every biome.
+	biomes?: BiomeHolderList,
+	/// Only the matching parts with the highest priority are used, with their entries pooled together. Defaults to 0.
+	priority?: int,
+	...pixelmon:road_part_kind[[kind]],
+}
+
+type RoadTemplateId = #[id="structure"] string
+type RoadTrainerId = #[id="pixelmon:npc/preset"] string
+
+type RoadPartEntry<T> = (
+	T |
+	struct {
+		id: T,
+		/// Chance of the entry compared to the others. Defaults to 1.
+		weight?: int @ 1..,
+	} |
+)
+
+dispatch pixelmon:road_part_kind[pokecenter,mart,camp] to struct RoadTemplatePart {
+	/// The structure templates to pick from.
+	entries: [RoadPartEntry<RoadTemplateId>] @ 1..,
+}
+
+dispatch pixelmon:road_part_kind[trainer,mountain_trainer,water_trainer] to struct RoadTrainerPart {
+	/// The NPC presets to pick from.
+	entries: [RoadPartEntry<RoadTrainerId>] @ 1..,
+}
+
+dispatch minecraft:resource[pixelmon:road_landmark] to struct RoadLandmark {
+	/// Structures that town roads lead a side path to. Only structures generated in the `surface_structures` step are found.
+	structures: (#[id(registry="worldgen/structure",tags="allowed")] string | [#[id="worldgen/structure"] string]),
+	/// Name of the landmark on the signpost where the path leaves the road.
+	name: Text,
+	/// Whether the structures are rest stops with a PokéStop. Roads bend to pass them, and no other PokéStops are placed beside the road near them. Defaults to false.
+	waypoint?: boolean,
+}
+
+dispatch minecraft:resource[pixelmon:ultra_nest] to struct UltraNest {
+	/// Biomes the nest belongs to.
+	biomes: BiomeHolderList,
+	/// The block that marks the nest.
+	block: #[id="block"] string,
+	/// Pokémon spec of the Ultra Beast that hatches from the nest.
+	beast: string,
+	/// Level of the Ultra Beast, unless its spec sets one. Defaults to a random level from 65 to 70.
+	beast_level?: IntProvider<int>,
+	/// The Pokémon that can guard the nest.
+	brood: [UltraNestBrood],
+	/// Number of guards that appear. Defaults to a random number from 2 to 4.
+	brood_count?: IntProvider<int>,
+	/// Loot table of the nest's rewards.
+	loot_table: #[id="loot_table"] string,
+	/// Seconds the nest takes to hatch once woken. An override in the config takes priority. Defaults to 12.
+	hatch_seconds?: int @ 1..600,
+	/// Minutes before a used nest can be woken again. An override in the config takes priority. Defaults to 180.
+	rebrood_minutes?: int @ 0..100000,
+	/// Sound played when the nest wakes. Defaults to `minecraft:entity.ravager.roar`.
+	wake_sound?: SoundEventRef,
+	/// Sound played when the Ultra Beast hatches. Defaults to `minecraft:entity.evoker.prepare_summon`.
+	hatch_sound?: SoundEventRef,
+}
+
+struct UltraNestBrood {
+	/// Pokémon spec of the guard.
+	spec: string,
+	/// Chance of this guard compared to the others. Defaults to 1.
+	weight?: int @ 1..10000,
+	/// Level of the guard, unless its spec sets one. Defaults to a random level from 55 to 65.
+	level?: IntProvider<int>,
+}
+
+dispatch minecraft:resource[pixelmon:light_drain] to struct LightDrain {
+	/// Biomes the light drain can happen in.
+	biomes: BiomeHolderList,
+	/// The Pokémon that can appear while the light is gone.
+	pool: [LightDrainEntry],
+	/// Loot table for the crystals that rain on players when the light returns.
+	rain_loot_table: #[id="loot_table"] string,
+}
+
+struct LightDrainEntry {
+	/// Pokémon spec of the Pokémon that appears.
+	spec: string,
+	/// Chance of this Pokémon compared to the others. Defaults to 1.
+	weight?: int @ 1..10000,
+	/// Level of the Pokémon, unless its spec sets one. Defaults to a random level from 50 to 65.
+	level?: IntProvider<int>,
+}
+
+// Trading card game
+
+type TcgCardHolderList = (#[id(registry="tcg:card/card",tags="allowed")] string | [#[id="tcg:card/card"] string])
+
+enum(string) TcgEnergy {
+	Grass = "GRASS",
+	Fire = "FIRE",
+	Water = "WATER",
+	Lightning = "LIGHTNING",
+	Fighting = "FIGHTING",
+	Psychic = "PSYCHIC",
+	Colorless = "COLORLESS",
+	Darkness = "DARKNESS",
+	Metal = "METAL",
+	Dragon = "DRAGON",
+	Fairy = "FAIRY",
+	Rainbow = "RAINBOW",
+}
+
+enum(string) TcgModifier {
+	Plus = "+",
+	Minus = "-",
+	Multiply = "x",
+	MultiplyStar = "*",
+	Divide = "/",
+}
+
+enum(string) TcgCoinSide {
+	Head = "HEAD",
+	Tail = "TAIL",
+}
+
+dispatch minecraft:resource[tcg:card] to struct TcgCard {
+	/// Gives energy cards the special energy look. It does nothing on other cards. Defaults to false.
+	special?: boolean,
+	/// Hit points of the Pokémon. Use 0 on cards that are not Pokémon.
+	hp: int,
+	/// Energy types of the card, as one type or a list. The first is the main type and the second the secondary type. Any more are ignored.
+	energies?: (TcgEnergy | [TcgEnergy]),
+	/// National Pokédex number of the Pokémon on the card. It picks the picture and the model used in duels.
+	pokemon_id?: int,
+	/// Translation key of the text on trainer, stadium and energy cards. It is turned into lower case before it is looked up.
+	description: string,
+	/// National Pokédex number of the Pokémon that this card evolves from. The card can only be played on a card with that `pokemon_id`. Use 10000 to show a fossil as the previous stage.
+	previous_pokemon_id?: int,
+	/// The Pokémon Power or Poké-Body of the card.
+	ability?: TcgAbility,
+	/// Attacks of the Pokémon. Defaults to none.
+	attacks?: [TcgAttack],
+	/// Changes the damage taken from attackers of one energy type. It is not checked if the weakness already applies.
+	resistance?: TcgEnergyRelation,
+	/// Changes the damage taken from attackers of one energy type.
+	weakness?: TcgEnergyRelation,
+	/// Number of energy cards that must be discarded to retreat. Always set this on Pokémon cards, with 0 for a free retreat.
+	retreat_cost?: int,
+	/// Rarity of the card, used for its symbol and when packs are opened. Always set this, except on energy cards.
+	rarity?: #[id="tcg:card/rarity"] string,
+	/// Picture on the card, used instead of the Pokémon sprite or the energy symbol. Give the path below `assets/<namespace>/` with its extension, such as `tcg:gui/cards/foreground/lass.png`.
+	custom_texture?: ResourceWithFallback,
+	/// What a trainer card does when it is played. Always set this on trainer cards.
+	effect?: TcgTrainerEffect,
+}
+
+struct TcgEnergyRelation {
+	/// The main energy type of the attacker.
+	energy: TcgEnergy,
+	/// The number used by the modifier.
+	value: int,
+	/// How the value changes the damage. For example, `x` with 2 doubles it and `-` with 30 takes 30 off.
+	modifier: TcgModifier,
+}
+
+struct TcgAttack {
+	/// Translation key of the name. It is turned into lower case before it is looked up.
+	name: string,
+	/// Energy needed to use the attack, with one entry for each energy.
+	costs: [TcgEnergy],
+	/// Base damage.
+	damage: int,
+	/// Symbol shown after the damage on the card, as in `30+`. It does not change the damage.
+	modifier?: TcgModifier,
+	/// Translation key of the description. It is turned into lower case before it is looked up.
+	text: string,
+	/// Extra effects of the attack. Pixelmon 9.4.4 reads this list but does not use it in duels, so attacks only do their base damage. Use an empty list for none.
+	effects: [TcgAttackEffect],
+}
+
+enum(string) TcgAbilityType {
+	Body = "BODY",
+	Power = "POWER",
+	Unimplemented = "UNIMPLEMENTED",
+}
+
+struct TcgAbility {
+	/// Sets the icon beside the name: red for `POWER`, green for the others.
+	type: TcgAbilityType,
+	/// What the ability does in a duel.
+	effect: TcgPowerEffect,
+	/// Translation key of the name. It is turned into lower case before it is looked up.
+	name: string,
+	/// Translation key of the description. It is turned into lower case before it is looked up.
+	description: string,
+}
+
+enum(string) TcgPowerEffectType {
+	Bounce = "tcg:bounce",
+	Buzzap = "tcg:buzzap",
+	Curse = "tcg:curse",
+	DamageSwap = "tcg:damage_swap",
+	DamageSwapEnemy = "tcg:damage_swap_enemy",
+	DamageSwapToSelfOnly = "tcg:damage_swap_to_self_only",
+	DisableEvolution = "tcg:disable_evolution",
+	EnergyBurn = "tcg:energy_burn",
+	EnergyTransfer = "tcg:energy_transfer",
+	EvolutionaryLight = "tcg:evolutionary_light",
+	FinalBeam = "tcg:final_beam",
+	FlipToEvade = "tcg:flip_to_evade",
+	Frenzy = "tcg:frenzy",
+	GatherFire = "tcg:gather_fire",
+	HalfDamage = "tcg:half_damage",
+	HayFever = "tcg:hay_fever",
+	Heal = "tcg:heal",
+	InvisibleWall = "tcg:invisible_wall",
+	LongDistanceHypnosis = "tcg:long_distance_hypnosis",
+	MatterExchange = "tcg:matter_exchange",
+	Peek = "tcg:peek",
+	PollenStench = "tcg:pollen_stench",
+	PrehistoricPower = "tcg:prehistoric_power",
+	RainDance = "tcg:rain_dance",
+	ReelIn = "tcg:reel_in",
+	RevealHand = "tcg:reveal_hand",
+	RetreatAid = "tcg:retreat_aid",
+	Shift = "tcg:shift",
+	Sinkhole = "tcg:sinkhole",
+	SneakAttack = "tcg:sneak_attack",
+	SpecialDelivery = "tcg:special_delivery",
+	StepIn = "tcg:step_in",
+	StickyGoo = "tcg:sticky_goo",
+	StrikesBack = "tcg:strikes_back",
+	SummonMinions = "tcg:summon_minions",
+	ThickSkinned = "tcg:thick_skinned",
+	ToxicGas = "tcg:toxic_gas",
+	Transform = "tcg:transform",
+	Transparency = "tcg:transparency",
+	Trickery = "tcg:trickery",
+	Unimplemented = "tcg:unimplemented",
+}
+
+struct TcgPowerEffect {
+	/// These do nothing in Pixelmon 9.4.4: `final_beam`, `frenzy`, `gather_fire`, `hay_fever`, `long_distance_hypnosis`, `matter_exchange`, `pollen_stench`, `prehistoric_power`, `reel_in`, `sinkhole`, `sneak_attack`, `sticky_goo`, `summon_minions`, `transparency`, `trickery` and `unimplemented`.
+	type: #[id] TcgPowerEffectType,
+	...tcg:power_effect[[type]]
+}
+
+dispatch tcg:power_effect[tcg:bounce,tcg:buzzap,tcg:curse,tcg:damage_swap,tcg:damage_swap_enemy,tcg:damage_swap_to_self_only,tcg:disable_evolution,tcg:energy_burn,tcg:energy_transfer,tcg:evolutionary_light,tcg:final_beam,tcg:flip_to_evade,tcg:frenzy,tcg:gather_fire,tcg:half_damage,tcg:hay_fever,tcg:heal,tcg:long_distance_hypnosis,tcg:matter_exchange,tcg:peek,tcg:pollen_stench,tcg:prehistoric_power,tcg:rain_dance,tcg:reel_in,tcg:reveal_hand,tcg:retreat_aid,tcg:shift,tcg:sinkhole,tcg:sneak_attack,tcg:special_delivery,tcg:step_in,tcg:sticky_goo,tcg:summon_minions,tcg:thick_skinned,tcg:toxic_gas,tcg:transform,tcg:transparency,tcg:trickery,tcg:unimplemented] to struct {}
+
+dispatch tcg:power_effect[tcg:invisible_wall] to struct {
+	/// Hits that would do more damage than this do none.
+	amount: int,
+}
+
+dispatch tcg:power_effect[tcg:strikes_back] to struct {
+	/// Damage done to the attacker each time this Pokémon is damaged by an attack.
+	back_damage: int,
+}
+
+enum(string) TcgTrainerEffectType {
+	Bill = "tcg:bill",
+	ClefairyDoll = "tcg:clefairy_doll",
+	ComputerSearch = "tcg:computer_search",
+	Defender = "tcg:defender",
+	DevolutionSpray = "tcg:devolution_spray",
+	EnergyRemoval = "tcg:energy_removal",
+	EnergyRetrieval = "tcg:energy_retrieval",
+	EnergySearch = "tcg:energy_search",
+	FullHeal = "tcg:full_heal",
+	Gambler = "tcg:gambler",
+	GustOfWind = "tcg:gust_of_wind",
+	ImposterProfOak = "tcg:imposter_prof_oak",
+	ItemFinder = "tcg:item_finder",
+	Lass = "tcg:lass",
+	Maintenance = "tcg:maintenance",
+	MrFuji = "tcg:mr_fuji",
+	MysteriousFossil = "tcg:mysterious_fossil",
+	PlusPower = "tcg:plus_power",
+	PokeBall = "tcg:poke_ball",
+	Pokedex = "tcg:pokedex",
+	PokeFlute = "tcg:poke_flute",
+	PokemonBreeder = "tcg:pokemon_breeder",
+	PokemonCenter = "tcg:pokemon_center",
+	PokemonTrader = "tcg:pokemon_trader",
+	Potion = "tcg:potion",
+	ProfOak = "tcg:prof_oak",
+	Recycle = "tcg:recycle",
+	Revive = "tcg:revive",
+	ScoopUp = "tcg:scoop_up",
+	SuperEnergyRemoval = "tcg:super_energy_removal",
+	SuperPotion = "tcg:super_potion",
+	Switch = "tcg:switch",
+	Unimplemented = "tcg:unimplemented",
+}
+
+struct TcgTrainerEffect {
+	/// The trainer card whose effect is used. `unimplemented` does nothing.
+	type: #[id] TcgTrainerEffectType,
+	...tcg:trainer_effect[[type]]
+}
+
+dispatch tcg:trainer_effect[tcg:bill,tcg:clefairy_doll,tcg:computer_search,tcg:defender,tcg:devolution_spray,tcg:energy_removal,tcg:energy_retrieval,tcg:energy_search,tcg:full_heal,tcg:gambler,tcg:gust_of_wind,tcg:imposter_prof_oak,tcg:item_finder,tcg:lass,tcg:maintenance,tcg:mr_fuji,tcg:mysterious_fossil,tcg:plus_power,tcg:poke_ball,tcg:pokedex,tcg:poke_flute,tcg:pokemon_breeder,tcg:pokemon_center,tcg:pokemon_trader,tcg:potion,tcg:prof_oak,tcg:recycle,tcg:revive,tcg:scoop_up,tcg:super_energy_removal,tcg:super_potion,tcg:switch,tcg:unimplemented] to struct {}
+
+enum(string) TcgAttackEffectType {
+	Acid = "tcg:acid",
+	AttachDiscard = "tcg:attach_discard",
+	BenchDamageOpponentSelection = "tcg:bench_damage_opponent_selection",
+	ChainLightning = "tcg:chain_lightning",
+	ChangeResistance = "tcg:change_resistance",
+	ChangeWeakness = "tcg:change_weakness",
+	Condition = "tcg:condition",
+	DamageBonus = "tcg:damage_bonus",
+	DamageEffect = "tcg:damage_effect",
+	DestinyBond = "tcg:destiny_bond",
+	Devolve = "tcg:devolve",
+	DisableAttack = "tcg:disable_attack",
+	DisableCard = "tcg:disable_card",
+	DiscardAttachment = "tcg:discard_attachment",
+	DrawCard = "tcg:draw_card",
+	DreamEater = "tcg:dream_eater",
+	FindPokemon = "tcg:find_pokemon",
+	FlipsMultiply = "tcg:flips_multiply",
+	Harden = "tcg:harden",
+	Heal = "tcg:heal",
+	Hurricane = "tcg:hurricane",
+	IgnoreStats = "tcg:ignore_stats",
+	Immune = "tcg:immune",
+	LeechSeed = "tcg:leech_seed",
+	Metronome = "tcg:metronome",
+	MirrorMove = "tcg:mirror_move",
+	Missed = "tcg:missed",
+	Prophecy = "tcg:prophecy",
+	ReduceDamage = "tcg:reduce_damage",
+	SandAttack = "tcg:sand_attack",
+	SearchDiscard = "tcg:search_discard",
+	SearchDiscardWithEnergyCost = "tcg:search_discard_with_energy_cost_effect",
+	SuperFang = "tcg:super_fang",
+	SwitchPokemon = "tcg:switch_pokemon",
+	SwordsDance = "tcg:swords_dance",
+	Thunderstorm = "tcg:thunderstorm",
+	Unimplemented = "tcg:unimplemented",
+	Wildfire = "tcg:wildfire",
+}
+
+struct TcgAttackEffect {
+	type: #[id] TcgAttackEffectType,
+	...tcg:attack_effect[[type]]
+}
+
+dispatch tcg:attack_effect[tcg:acid,tcg:chain_lightning,tcg:destiny_bond,tcg:dream_eater,tcg:hurricane,tcg:ignore_stats,tcg:metronome,tcg:mirror_move,tcg:sand_attack,tcg:super_fang,tcg:swords_dance,tcg:unimplemented] to struct {}
+
+dispatch tcg:attack_effect[tcg:attach_discard] to struct {
+	/// Card tag that cards in the discard pile must have to be picked, without the `#`.
+	card_type: #[id(registry="tcg:card/card",tags="implicit")] string,
+	/// Most cards that can be taken from the player's discard pile and attached to their active Pokémon.
+	count: int,
+	/// Only cards with this main energy type can be picked. Defaults to any type.
+	energy?: TcgEnergy,
+}
+
+dispatch tcg:attack_effect[tcg:bench_damage_opponent_selection] to struct {
+	/// Required, but not used. The opponent always picks one of their benched Pokémon.
+	count: int,
+	/// Damage done to the benched Pokémon that the opponent picks.
+	amount: int,
+}
+
+dispatch tcg:attack_effect[tcg:change_resistance,tcg:change_weakness] to struct {
+	/// True to change the attacker, false to change the opponent's active Pokémon. The player picks the new energy type.
+	self: boolean,
+}
+
+enum(string) TcgCondition {
+	Poisoned = "POISONED",
+	Paralyzed = "PARALYZED",
+	Asleep = "ASLEEP",
+	Burnt = "BURNT",
+	Confused = "CONFUSED",
+	Confuse = "CONFUSE",
+}
+
+dispatch tcg:attack_effect[tcg:condition] to struct {
+	/// The condition to give. `CONFUSE` is another name for `CONFUSED`.
+	condition: TcgCondition,
+	/// True to give it to the attacker, false to give it to the opponent's active Pokémon.
+	self: boolean,
+	/// Strength of poison, which does 10 damage times this number between turns. Values below 2 do 10 damage. Other conditions do not use it. Defaults to 0.
+	modifier?: int,
+	/// Side that the coin must land on for the condition to be given.
+	required_coin_side: TcgCoinSide,
+}
+
+enum(string) TcgDamageBonusType {
+	PerEnergy = "PerEnergy",
+	PerDamage = "PerDamage",
+	PerBench = "PerBench",
+	PerPokemon = "PerPokemon",
+}
+
+dispatch tcg:attack_effect[tcg:damage_bonus] to struct {
+	/// True to count on the attacker's side, false to count on the opponent's side.
+	self: boolean,
+	/// What is counted: energy on the active Pokémon, each 10 damage on the active Pokémon, benched Pokémon, or Pokémon in play with the given `pokedex_number`. On the attacker's side, energy that pays for the attack is not counted.
+	damage_type: TcgDamageBonusType,
+	/// Only counts this energy type. Used by `PerEnergy`. Defaults to every type.
+	energy?: TcgEnergy,
+	/// National Pokédex number to count. Used by `PerPokemon`.
+	pokedex_number?: int,
+	/// Damage added for each thing counted.
+	value: int,
+	/// Most damage that can be added. Defaults to no limit.
+	maximum_bonus?: int,
+	/// True to do only the bonus damage, without the base damage of the attack.
+	ignore_base_damage: boolean,
+}
+
+enum(string) TcgEffectLocation {
+	All = "ALL",
+	AllStar = "*",
+	Active = "ACTIVE",
+	Bench = "BENCH",
+}
+
+dispatch tcg:attack_effect[tcg:damage_effect] to struct {
+	/// Side that the coin must land on for the damage to be done. Defaults to `HEAD`.
+	coin_side?: TcgCoinSide,
+	/// True to damage the attacker's own side, false to damage the opponent's side.
+	self: boolean,
+	/// Which Pokémon can be damaged. `*` is the same as `ALL`.
+	location: TcgEffectLocation,
+	/// Use -1 to damage every Pokémon in the location. With any other number the player picks one Pokémon, which does nothing for `ACTIVE`.
+	count: int,
+	/// Damage done to each Pokémon hit.
+	amount: int,
+}
+
+dispatch tcg:attack_effect[tcg:devolve] to struct {
+	/// Required, but not used.
+	mode: int,
+}
+
+dispatch tcg:attack_effect[tcg:disable_attack] to struct {
+	/// Number of turns that the attack cannot be used for.
+	turn_count: int,
+	/// True to disable this attack, false to let the player pick an attack of the opponent's active Pokémon.
+	self: boolean,
+}
+
+dispatch tcg:attack_effect[tcg:disable_card] to struct {
+	/// Must be false for the effect to do anything. It then applies to the opponent.
+	self: boolean,
+	/// Card tag to disable, without the `#`. Only `tcg:trainer` does anything, which stops the opponent from playing trainer cards.
+	card_type: #[id(registry="tcg:card/card",tags="implicit")] string,
+}
+
+dispatch tcg:attack_effect[tcg:discard_attachment] to struct {
+	/// Side that the coin must land on for energy to be discarded. Leave it out to discard without a coin flip.
+	required_coin_side?: TcgCoinSide,
+	/// True to discard from the attacker, false to discard from the opponent's active Pokémon.
+	self: boolean,
+	/// Energy type to discard. Leave it out to let the player pick the cards.
+	energy?: TcgEnergy,
+	/// Number of energy cards to discard. Use -1 with an energy type to discard all of that type.
+	count: int,
+}
+
+dispatch tcg:attack_effect[tcg:draw_card] to struct {
+	/// Side that the coin must land on for cards to be drawn. Leave it out to draw without a coin flip.
+	required_coin_side?: TcgCoinSide,
+	/// True if the attacking player draws, false if the opponent draws.
+	self: boolean,
+	/// Number of cards drawn.
+	count: int,
+}
+
+enum(string) TcgFindPokemonType {
+	ByPokemon = "ByPokemon",
+	ByType = "ByType",
+}
+
+dispatch tcg:attack_effect[tcg:find_pokemon] to struct {
+	/// Most Pokémon that can be moved from the player's deck to their bench. Empty bench spaces also limit it.
+	count: int,
+	/// `ByPokemon` finds the Pokémon in `pokedex_numbers`. `ByType` finds basic Pokémon of the given energy type.
+	find_type: TcgFindPokemonType,
+	/// National Pokédex numbers that can be found. Used by `ByPokemon`. Defaults to none.
+	pokedex_numbers?: [int],
+	/// Main energy type that can be found. Used by `ByType`.
+	energy?: TcgEnergy,
+}
+
+enum(string) TcgFlipType {
+	Exact = "Exact",
+	PerEnergy = "PerEnergy",
+	PerSelfBench = "PerSelfBench",
+	PerOppBench = "PerOppBench",
+	UntilFail = "UntilFail",
+}
+
+dispatch tcg:attack_effect[tcg:flips_multiply] to struct {
+	/// Number of coins to flip. Only used by `Exact`.
+	flip_count: int,
+	/// How many coins are flipped: a set number, one for each energy attached, one for each Pokémon on either player's bench, or until the first tails. The base damage is done once for each heads.
+	flip_type: TcgFlipType,
+}
+
+dispatch tcg:attack_effect[tcg:harden] to struct {
+	/// During the opponent's next turn, attacks on this Pokémon that would do this much damage or less do none.
+	amount: int,
+}
+
+enum(string) TcgHealType {
+	All = "ALL",
+	AllStar = "*",
+	Damage = "DAMAGE",
+	DamageMixedCase = "Damage",
+	Conditions = "CONDITIONS",
+}
+
+dispatch tcg:attack_effect[tcg:heal] to struct {
+	/// Side that the coin must land on for the healing to happen. Leave it out to heal without a coin flip.
+	required_coin_side?: TcgCoinSide,
+	/// True to heal the attacker, false to heal the opponent's active Pokémon.
+	self: boolean,
+	/// Damage to heal. Leave it out or use 0 to heal all of it.
+	amount?: int,
+	/// Heals damage, removes conditions, or does both with `ALL`. `*` is the same as `ALL`.
+	heal_type: TcgHealType,
+}
+
+dispatch tcg:attack_effect[tcg:immune] to struct {
+	/// True to protect the attacker, false to protect the opponent's active Pokémon.
+	self: boolean,
+	/// Protects from damage, from conditions, or from both with `ALL`. `*` is the same as `ALL`.
+	immune_type: TcgHealType,
+	/// Side that the coin must land on for the protection to happen. Leave it out to protect without a coin flip.
+	required_coin_side?: TcgCoinSide,
+}
+
+enum(string) TcgLeechSeedType {
+	Exact = "Exact",
+	FullDamage = "FullDamage",
+	HalfDamage = "HalfDamage",
+}
+
+dispatch tcg:attack_effect[tcg:leech_seed] to struct {
+	/// How much the attacker heals: a set amount if the attack did damage, all of the damage done, or half of it rounded up to the next 10.
+	heal_type: TcgLeechSeedType,
+	/// Damage to heal. Only used by `Exact`.
+	heal_amount: int,
+}
+
+dispatch tcg:attack_effect[tcg:missed] to struct {
+	/// Side of the coin that makes the attack miss.
+	coin_side: TcgCoinSide,
+}
+
+dispatch tcg:attack_effect[tcg:prophecy] to struct {
+	/// Number of cards from the top of a deck to look at and put in a new order. Pixelmon 9.4.4 reads this but always uses 0.
+	count: int,
+}
+
+dispatch tcg:attack_effect[tcg:reduce_damage] to struct {
+	/// Damage taken off attacks on this Pokémon during the opponent's next turn. Use -1 to halve the damage, rounded down to the next 10.
+	amount: int,
+	/// Required, but not used.
+	benching_removes: boolean,
+}
+
+dispatch tcg:attack_effect[tcg:search_discard] to struct {
+	/// Number of cards to take from the player's discard pile into their hand.
+	search_count: int,
+	/// Card tag that the cards must have, without the `#`.
+	search_type: #[id(registry="tcg:card/card",tags="implicit")] string,
+}
+
+dispatch tcg:attack_effect[tcg:search_discard_with_energy_cost_effect] to struct {
+	/// Card tag that the cards must have, without the `#`.
+	search_type: #[id(registry="tcg:card/card",tags="implicit")] string,
+	/// Number of cards to take from the player's discard pile into their hand.
+	search_count: int,
+	/// Main type of the energy cards that the attacker must discard. Without it, no energy card can be picked.
+	discard_energy?: TcgEnergy,
+	/// Number of energy cards that the attacker must discard.
+	discard_count: int,
+}
+
+dispatch tcg:attack_effect[tcg:switch_pokemon] to struct {
+	/// True if the attacking player picks the new active Pokémon, false if the opponent does.
+	self_action: boolean,
+	/// True to switch the attacking player's active Pokémon, false to switch the opponent's.
+	self_target: boolean,
+	/// True to ask the attacking player whether to switch.
+	optional: boolean,
+	/// Side that the coin must land on for the switch to happen. Leave it out to switch without a coin flip.
+	required_coin_side?: TcgCoinSide,
+}
+
+dispatch tcg:attack_effect[tcg:thunderstorm] to struct {
+	/// A coin is flipped for each of the opponent's benched Pokémon. This is the damage done to it on heads.
+	bench_damage: int,
+	/// Damage done to the attacker for each tails.
+	self_damage: int,
+}
+
+dispatch tcg:attack_effect[tcg:wildfire] to struct {
+	/// Main type of the energy cards that the attacker can discard. The opponent discards the top card of their deck for each one.
+	energy?: TcgEnergy,
+}
+
+dispatch minecraft:resource[tcg:card_rarity] to struct TcgCardRarity {
+	/// Colour of the rarity. The game does not use it at the moment.
+	color: Color,
+	/// Symbol shown on cards of this rarity. `textures/` is added to the start of the path if it is missing.
+	texture: ResourceWithFallback,
+	/// True if cards of this rarity can be the rare card of a pack. The rarity must also be in the rarity tag `tcg:rare`, `tcg:holo_rare`, `tcg:ultra_rare` or `tcg:secret_rare`, and Pixelmon 9.4.4 does not include these tags. Defaults to false.
+	rare_or_higher?: boolean,
+}
+
+dispatch minecraft:resource[tcg:card_set] to struct TcgCardSet {
+	/// Old number of the set. It must be given, but the game no longer uses it.
+	id: int,
+	/// True to add a card pack for this set to the creative menu and to the card trader. Defaults to false.
+	has_pack?: boolean,
+	/// Cards in the set, as one card, a tag starting with `#`, or a list of cards.
+	cards: TcgCardHolderList,
+	/// Symbol of the set, shown on its cards. Give the path below `assets/<namespace>/` with its extension, such as `tcg:gui/cards/icons/sets/1.png`.
+	sprite: ResourceWithFallback,
+}
+
+dispatch minecraft:resource[tcg:card_back] to struct TcgCardBack {
+	/// Name shown in the message of `/tcg give`. The item does not use it.
+	name: string,
+	/// Artist of the card back, shown in the item's tooltip.
+	ownerName: string,
+	/// Picture of the card back. Give the path below `assets/<namespace>/` with its extension, such as `tcg:gui/cards/backs/black.png`.
+	file: ResourceWithFallback,
+}
+
+dispatch minecraft:resource[tcg:theme_deck] to struct TcgThemeDeck {
+	/// Used to find the name of the deck, with the translation key `deck.<name>.name` in lower case.
+	name: string,
+	/// Cards in the deck. A deck needs exactly 60 cards to be used in a duel. List a card more than once to add more copies.
+	cards: TcgCardHolderList,
+	/// Bonus cards given to the player when a deck item that still has a `deck` id in its custom data is first opened. Decks from `/tcg give` do not have one. Use an empty list for none.
+	extraCards: TcgCardHolderList,
+}
+
+dispatch minecraft:resource[tcg:coin] to struct TcgCoin {
+	/// Item name of coins from the card trader and `/tcg give`, shown as it is written.
+	name: string,
+	/// Artist of the coin, shown in the item's tooltip.
+	owner_name: string,
+	/// Picture of the heads side. Give the path below `assets/<namespace>/` with its extension, such as `tcg:gui/coins/heads/pikachu.png`.
+	heads: ResourceWithFallback,
+	/// Picture of the tails side. Give the path below `assets/<namespace>/` with its extension, such as `tcg:gui/coins/tails/default.png`.
+	tails: ResourceWithFallback,
 }
