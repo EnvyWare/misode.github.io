@@ -1231,6 +1231,186 @@
       "minVersion": "1.21.1"
     },
     {
+      "id": "pixelmon:battle_rule",
+      "url": "pixelmon/battle/rule",
+      "path": "pixelmon/battle/rule",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:battle_rule_set",
+      "url": "pixelmon/battle/rule_set",
+      "path": "pixelmon/battle/rule_set",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:battle_ai",
+      "url": "pixelmon/battle/ai",
+      "path": "pixelmon/battle/ai",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:battle_ai_puzzle",
+      "url": "pixelmon/battle/ai_benchmark",
+      "path": "pixelmon/battle/ai_benchmark",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:battle_animation",
+      "url": "pixelmon/battle/animation",
+      "path": "pixelmon/battle/animation",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:battle_scene",
+      "url": "pixelmon/battle/scene",
+      "path": "pixelmon/battle/scene",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:camera_filter",
+      "url": "pixelmon/camera/filter",
+      "path": "pixelmon/camera/filter",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:raid_type",
+      "url": "pixelmon/raid/type",
+      "path": "pixelmon/raid/type",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:charm",
+      "url": "pixelmon/charm",
+      "path": "pixelmon/charm",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:pokestop_type",
+      "url": "pixelmon/pokestop_type",
+      "path": "pixelmon/pokestop_type",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:road_part",
+      "url": "pixelmon/road/part",
+      "path": "pixelmon/road/part",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:road_landmark",
+      "url": "pixelmon/road/landmark",
+      "path": "pixelmon/road/landmark",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:ultra_nest",
+      "url": "pixelmon/ultra_nest",
+      "path": "pixelmon/ultra_nest",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "pixelmon:light_drain",
+      "url": "pixelmon/light_drain",
+      "path": "pixelmon/light_drain",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "tcg:card",
+      "url": "tcg/card/card",
+      "path": "tcg/card/card",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "tcg:card_rarity",
+      "url": "tcg/card/rarity",
+      "path": "tcg/card/rarity",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "tcg:card_set",
+      "url": "tcg/card/set",
+      "path": "tcg/card/set",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "tcg:card_back",
+      "url": "tcg/card/back",
+      "path": "tcg/card/back",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "tcg:theme_deck",
+      "url": "tcg/theme_deck",
+      "path": "tcg/theme_deck",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
+      "id": "tcg:coin",
+      "url": "tcg/coin",
+      "path": "tcg/coin",
+      "tags": ["partners"],
+      "dependency": "pixelmon",
+      "wiki": "https://pixelmonmod.com/wiki/",
+      "minVersion": "1.21.1"
+    },
+    {
       "id": "lychee:recipe",
       "url": "lychee/recipe",
       "path": "lychee",
